@@ -264,7 +264,7 @@ def refresh_symbol_market_data(symbol: str, lock) -> bool:
         ks["15m"] = bars_15m
         for k in ("1h", "4h", "1d"):
             if need_htf or not old_ks.get(k):
-                ks[k] = fetch_klines(symbol, k, 65 if k != "1d" else 10)
+                ks[k] = fetch_klines(symbol, k, 65 if k != "1d" else 20)
                 time.sleep(0.01)
             else:
                 ks[k] = old_ks[k]
