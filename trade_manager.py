@@ -179,7 +179,9 @@ def calculate_small_cap_delta_size(equity_usd: float, entry: float, sl: float, s
     target_risk = max(min_r, min(max_r, equity_usd * risk_pct))
 
     fee_rate = max(0.0001, float(getattr(config, "FEE_RATE", 0.00059)))
-    max_notional_fee_safe = (target_risk * 0.12) / (2.0 * fee_rate)
+    is_btc = symbol.strip().upper().startswith("BTC")
+    fee_cap_pct = 0.18 if is_btc else 0.12
+    max_notional_fee_safe = (target_risk * fee_cap_pct) / (2.0 * fee_rate)
     max_notional_usd = min(float(getattr(config, "MAX_NOTIONAL", 850.0)) * capital_mult, equity_usd * float(config.LEVERAGE) * 0.58, max_notional_fee_safe)
     max_lots_notional = max(1, int((max_notional_usd / entry) / lot_size))
     dyn_max_lots = min(max(int(getattr(config, "MAX_LOTS_CAP", 600)), int(round(600 * capital_mult))), max_lots_notional)
@@ -188,7 +190,8 @@ def calculate_small_cap_delta_size(equity_usd: float, entry: float, sl: float, s
     lots = max(1, min(dyn_max_lots, raw_lots))
     qty = round(lots * lot_size, 4)
     actual_risk = round(qty * risk_per_unit, 2)
-    if actual_risk < round(target_risk * 0.60, 2) or actual_risk > round(max_r * 1.12, 2):
+    min_accept_ratio = 0.45 if is_btc else 0.60
+    if actual_risk < round(target_risk * min_accept_ratio, 2) or actual_risk > round(max_r * 1.12, 2):
         return 0.0, 0, 0.0
     return qty, lots, actual_risk
 
@@ -322,14 +325,14 @@ def _manage_single_position(conn, trade_dict: dict, current_price: float, fencin
     tp1_reached = (is_long and current_price >= tp1) or (not is_long and current_price <= tp1) or (r_mult >= tp1_r)
     if not tp1_done and tp1_reached:
         exec_tp1 = current_price if r_mult >= tp1_r else tp1
-        tp1_pct = 0.35 if is_event else 0.50
+        tp1_pct = 0.50 if is_event else 0.70
         b_qty = round(init_qty * tp1_pct, 6)
         n_rem = max(0.0, round(rem_qty - b_qty, 6))
         fee_usd = round((entry + exec_tp1) * b_qty * float(config.FEE_RATE), 3)
         gain_pts = (exec_tp1 - entry) if is_long else (entry - exec_tp1)
         b_pnl = round((gain_pts * b_qty) - fee_usd, 2)
         fee_dist = entry * float(config.FEE_RATE) * 2.5
-        be_off = max(float(params.get("be_buffer", 0.01)), fee_dist + (orig_sl_dist * 0.15))
+        be_off = max(float(params.get("be_buffer", 0.01)), fee_dist + (orig_sl_dist * 0.50))
         n_sl = round(entry + be_off if is_long else entry - be_off, dec)
         rem_unreal = round(gain_pts * n_rem, 2)
         conn.execute("UPDATE trades SET tp1_done=1, remaining_qty=?, stop_price=?, realized_pnl_usd=realized_pnl_usd+?, unrealized_pnl_usd=?, total_fee_usd=total_fee_usd+?, updated_at_utc=? WHERE trade_id=?", (n_rem, n_sl, b_pnl, rem_unreal, fee_usd, now_str, tid))
@@ -339,14 +342,13 @@ def _manage_single_position(conn, trade_dict: dict, current_price: float, fencin
         return
 
     if getattr(config, "ENABLE_DYNAMIC_PROFIT_LOCK", True) and not tp1_done:
-        if r_mult >= 0.90:
-            fee_dist = entry * float(config.FEE_RATE) * 2.5
-            be_sl = round(entry + max(float(params.get("be_buffer", 0.01)), fee_dist) if is_long else entry - max(float(params.get("be_buffer", 0.01)), fee_dist), dec)
-            if (is_long and be_sl > sl) or (not is_long and be_sl < sl):
-                conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (be_sl, now_str, tid))
+        if r_mult >= 0.95:
+            t_sl = round(entry - orig_sl_dist * 0.20 if is_long else entry + orig_sl_dist * 0.20, dec)
+            if (is_long and t_sl > sl) or (not is_long and t_sl < sl):
+                conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (t_sl, now_str, tid))
                 conn.commit()
-                sl = be_sl
-        elif r_mult >= 0.60:
+                sl = t_sl
+        elif r_mult >= 0.65:
             t_sl = round(entry - orig_sl_dist * 0.50 if is_long else entry + orig_sl_dist * 0.50, dec)
             if (is_long and t_sl > sl) or (not is_long and t_sl < sl):
                 conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (t_sl, now_str, tid))
@@ -364,7 +366,8 @@ def _manage_single_position(conn, trade_dict: dict, current_price: float, fencin
     tp2_reached = (is_long and current_price >= tp2) or (not is_long and current_price <= tp2) or (r_mult >= tp2_r)
     if tp1_done and not tp2_done and tp2_reached:
         exec_tp2 = current_price if r_mult >= tp2_r else tp2
-        b_qty = round(init_qty * 0.30, 6)
+        tp2_pct = 0.25 if is_event else 0.20
+        b_qty = min(rem_qty, round(init_qty * tp2_pct, 6))
         n_rem = max(0.0, round(rem_qty - b_qty, 6))
         fee_usd = round((entry + exec_tp2) * b_qty * float(config.FEE_RATE), 3)
         gain_pts = (exec_tp2 - entry) if is_long else (entry - exec_tp2)
@@ -375,7 +378,7 @@ def _manage_single_position(conn, trade_dict: dict, current_price: float, fencin
         conn.execute("UPDATE trades SET tp2_done=1, remaining_qty=?, stop_price=?, realized_pnl_usd=realized_pnl_usd+?, unrealized_pnl_usd=?, total_fee_usd=total_fee_usd+?, updated_at_utc=? WHERE trade_id=?", (n_rem, n_sl, b_pnl, rem_unreal, fee_usd, now_str, tid))
         conn.commit()
         if hasattr(notifications, "enqueue_telegram"):
-            notifications.enqueue_telegram(f"🎯 *TARGET 2 BOOKED 30% ({params['display_name']})*\n━━━━━━━━━━━━━━━━━━━━\n• Booked 30% at: ${exec_tp2:,.{dec}f}\n• Realized Profit Added: ${b_pnl:+.2f} USD\n• Final {35 if is_event else 20}% Runner SL Trailed to +{tp2_lock:.2f}R: ${n_sl:,.{dec}f}")
+            notifications.enqueue_telegram(f"🎯 *TARGET 2 BOOKED {int(tp2_pct*100)}% ({params['display_name']})*\n━━━━━━━━━━━━━━━━━━━━\n• Booked {int(tp2_pct*100)}% at: ${exec_tp2:,.{dec}f}\n• Realized Profit Added: ${b_pnl:+.2f} USD\n• Final {25 if is_event else 10}% Runner SL Trailed to +{tp2_lock:.2f}R: ${n_sl:,.{dec}f}")
         return
 
     run_trig, run_lock = (4.20, 3.20) if is_event else (2.90, 2.20)
