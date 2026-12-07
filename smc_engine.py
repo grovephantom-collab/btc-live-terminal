@@ -108,6 +108,15 @@ def _detect_fvg_and_displacement(closed_15: list, atr: float, min_gap: float) ->
     return bull_fvg, bear_fvg
 
 def _detect_event_level_signal(structure: dict, closed_15: list, atr: float) -> tuple:
+    """
+    Gautam Jha Masterclass 1.0 — Strict 4H Event Level Reversal Signal (Zero Falling-Knife):
+    1. ONLY major established 4H Liquidity High/Low (no noisy 1H levels).
+    2. Price sweeps/hunts that 4H level in the last 4 bars and closes back inside.
+    3. STRICT Real Buyer/Seller Takeover (Candle High/Low Break + Clean Body):
+       - LONG: Strong green candle closing ABOVE previous candle's HIGH (cl > prev_h) & above 4H low, body >= 48%, upper wick <= 22%.
+       - SHORT: Strong red candle closing BELOW previous candle's LOW (cl < prev_l) & below 4H high, body >= 48%, lower wick <= 22%.
+    Returns (direction, raw_sl, tf_label, swept_level) or (None, None, None, None).
+    """
     if len(closed_15) < 6 or atr <= 0:
         return None, None, None, None
     c, prev = closed_15[-1], closed_15[-2]
@@ -124,19 +133,29 @@ def _detect_event_level_signal(structure: dict, closed_15: list, atr: float) -> 
     lvl_high = structure.get("event_4h_high")
     lvl_low = structure.get("event_4h_low")
 
+    # BULLISH 4H EVENT REVERSAL: Swept 4H Major Low -> Real Buyer Takeover
     if lvl_low and lvl_low > 0:
         if (sweep_low <= lvl_low + atr * 0.05) and (cl > lvl_low) and (cl > o) and (cl > prev_h):
-            if (body_ratio >= 0.45) and (upper_wick_ratio <= 0.25):
+            if (body_ratio >= 0.48) and (upper_wick_ratio <= 0.22):
                 return "LONG", sweep_low, "4H", lvl_low
 
+    # BEARISH 4H EVENT REVERSAL: Swept 4H Major High -> Real Seller Takeover
     if lvl_high and lvl_high > 0:
         if (sweep_high >= lvl_high - atr * 0.05) and (cl < lvl_high) and (cl < o) and (cl < prev_l):
-            if (body_ratio >= 0.45) and (lower_wick_ratio <= 0.25):
+            if (body_ratio >= 0.48) and (lower_wick_ratio <= 0.22):
                 return "SHORT", sweep_high, "4H", lvl_high
 
     return None, None, None, None
 
 def _detect_panic_point_setup(closed_15: list, atr: float) -> tuple:
+    """
+    Gautam Jha Masterclass 1.0 — 5-Rule Panic Point (PP) + Unswept Other-Party Liquidity Detector:
+    1. Strong prior impulse (>= 2.2x ATR) in last 36 bars
+    2. Clear retracement to Panic Point (35%–80% pullback)
+    3. CRITICAL: Opposite swing high/low NOT broken yet (Other Party's SL is STILL INTACT as target magnet!)
+    4. Recent bars test/sweep the Panic Point and close back with strong buyer/seller protection
+    Returns (direction, raw_sl, intact_target) or (None, None, None).
+    """
     if len(closed_15) < 28 or atr <= 0:
         return None, None, None
     win = closed_15[-36:]
@@ -145,6 +164,7 @@ def _detect_panic_point_setup(closed_15: list, atr: float) -> tuple:
     cur = win[-1]
     cl = cur[3]
 
+    # Check BULLISH Panic Point (Uptrend -> Retracement -> Unswept High -> Buyer Protection)
     hi_idx = max(range(4, len(win) - 4), key=lambda i: highs[i])
     imp_high = highs[hi_idx]
     base_low = min(lows[:hi_idx])
@@ -159,6 +179,7 @@ def _detect_panic_point_setup(closed_15: list, atr: float) -> tuple:
                 if (recent_low <= pp_low + atr * 0.25) and (cl > pp_low + atr * 0.15) and ((imp_high - cl) >= atr * 1.40):
                     return "LONG", recent_low, imp_high
 
+    # Check BEARISH Panic Point (Downtrend -> Retracement -> Unswept Low -> Seller Protection)
     lo_idx = min(range(4, len(win) - 4), key=lambda i: lows[i])
     imp_low = lows[lo_idx]
     base_high = max(highs[:lo_idx])
@@ -244,6 +265,7 @@ def get_structure(market_dict: dict, symbol: str = "BTCUSDT") -> dict:
         elif c4h[-1] < e50_4h and e50_4h <= e200_4h * 1.005:
             bear_score += 2
             htf_4h_bias = "BEARISH"
+        # Established 4H Major Event Liquidity High/Low (last ~6.5 days excluding most recent 2 bars)
         if len(p4h) >= 8:
             ev4_win = p4h[-42:-2] if len(p4h) >= 42 else p4h[:-2]
             if ev4_win:
@@ -301,18 +323,40 @@ def _btc_leader_allows(symbol: str, direction: str) -> bool:
         pass
     return True
 
-def _build_trade_levels(direction: str, entry: float, raw_sl: float, atr: float, setup_name: str, score: float, candle_time: int, symbol: str = "BTCUSDT", tp_mults: tuple = (1.25, 2.30, 3.50), sl_atr_floor: float = 2.15) -> dict:
+def _build_trade_levels(direction: str, entry: float, raw_sl: float, atr: float, setup_name: str, score: float, candle_time: int, symbol: str = "BTCUSDT", tp_mults: tuple = (2.00, 2.00, 2.00), sl_atr_floor: float = 1.65, structural_tp: float = None, min_rr: float = 1.50, max_rr: float = 3.00) -> dict:
+    """
+    Gautam Jha Masterclass 1.0 Pure Structural SL / TP Engine (Zero Emotion, Pure Liquidity Logic):
+    - SL: Exact behind protected swing / Panic Point / 4H Event Wick + wick breathing pad (blocks stop-hunt noise).
+    - TP: Exact Opposite Party Liquidity Pool (front-run slightly for guaranteed fill),
+          REJECTING any trade where structural liquidity gives < min_rr!
+    """
     params = config.get_asset_params(symbol, entry)
     dec = int(params.get("decimals", 2))
-    wick_pad = max(params["sl_buffer"], atr * (0.35 if sl_atr_floor < 1.8 else 0.40))
-    m1, m2, m3 = tp_mults
+    wick_pad = max(params["sl_buffer"], atr * 0.35)
+    m1 = tp_mults[0]
     if direction == "LONG":
         sl_dist = max(params["min_stop"], min(params["max_stop"], max((entry - raw_sl) + wick_pad, atr * sl_atr_floor)))
-        sl, tp1, tp2, tp3 = round(entry - sl_dist, dec), round(entry + sl_dist * m1, dec), round(entry + sl_dist * m2, dec), round(entry + sl_dist * m3, dec)
+        sl = round(entry - sl_dist, dec)
+        if structural_tp and structural_tp > entry:
+            liq_dist = (structural_tp - entry) - (atr * 0.08)
+            if liq_dist < (sl_dist * min_rr):
+                return None
+            tp_dist = min(liq_dist, sl_dist * max_rr)
+        else:
+            tp_dist = sl_dist * m1
+        tp = round(entry + tp_dist, dec)
     else:
         sl_dist = max(params["min_stop"], min(params["max_stop"], max((raw_sl - entry) + wick_pad, atr * sl_atr_floor)))
-        sl, tp1, tp2, tp3 = round(entry + sl_dist, dec), round(entry - sl_dist * m1, dec), round(entry - sl_dist * m2, dec), round(entry - sl_dist * m3, dec)
-    return {"symbol": symbol, "direction": direction, "setup_name": setup_name, "score": round(score, 1), "entry": round(entry, dec), "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "candle_time": candle_time}
+        sl = round(entry + sl_dist, dec)
+        if structural_tp and structural_tp < entry:
+            liq_dist = (entry - structural_tp) - (atr * 0.08)
+            if liq_dist < (sl_dist * min_rr):
+                return None
+            tp_dist = min(liq_dist, sl_dist * max_rr)
+        else:
+            tp_dist = sl_dist * m1
+        tp = round(entry - tp_dist, dec)
+    return {"symbol": symbol, "direction": direction, "setup_name": setup_name, "score": round(score, 1), "entry": round(entry, dec), "sl": sl, "tp1": tp, "tp2": tp, "tp3": tp, "candle_time": candle_time}
 
 def evaluate_signal(structure: dict, candles_15m: list, current_price: float, session: str, poc: float, symbol: str = "BTCUSDT") -> dict:
     if len(candles_15m) < 35 or not structure or structure.get("news_blackout", False):
@@ -321,6 +365,7 @@ def evaluate_signal(structure: dict, candles_15m: list, current_price: float, se
         return None
     if getattr(config, "STRICT_KILLZONE_ONLY", False) and not structure.get("in_killzone", False):
         return None
+    # Gold (PAXG/XAU) ONLY during London/NY Killzones (blocks 6:30 AM IST Asian whipsaw SLs!)
     if any(g in symbol.upper() for g in ("PAXG", "XAU", "GOLD")) and not structure.get("in_killzone", False):
         return None
 
@@ -365,14 +410,16 @@ def evaluate_signal(structure: dict, candles_15m: list, current_price: float, se
     rel_pos = (cl - range_floor) / max(atr * 2.0, range_ceil - range_floor)
     in_discount, in_premium = rel_pos < 0.50, rel_pos > 0.50
 
+    # GLOBAL TRAP FILTER (Masterclass 1.0 Rule 3): Never buy if price ALREADY swept PDH/swing high in last 6 bars and is falling back!
     already_swept_high_trap = bool(pdh and highest_recent >= pdh and cl < pdh - atr * 0.10)
     already_swept_low_trap = bool(pdl and lowest_recent <= pdl and cl > pdl + atr * 0.10)
 
+    # STRICT INSTITUTIONAL BUYER/SELLER ORDERFLOW GATE (Only enter when real big buyers/sellers are active!)
     c_buy_pct = (c[6] / max(1e-6, vol)) if vol > 0 else 0.50
     prev_buy_pct = (prev[6] / max(1e-6, prev[4])) if prev[4] > 0 else 0.50
-    inst_vol_surge = vol >= (vol_sma20 * 1.20)
-    inst_buyers_active = (c_buy_pct >= 0.56) and (cvd_ratio >= 0.54) and (inst_vol_surge or prev_buy_pct >= 0.54)
-    inst_sellers_active = (c_buy_pct <= 0.44) and (cvd_ratio <= 0.46) and (inst_vol_surge or prev_buy_pct <= 0.46)
+    inst_vol_surge = vol >= (vol_sma20 * 1.25)
+    inst_buyers_active = (c_buy_pct >= 0.57) and (cvd_ratio >= 0.54) and (inst_vol_surge or prev_buy_pct >= 0.55)
+    inst_sellers_active = (c_buy_pct <= 0.43) and (cvd_ratio <= 0.46) and (inst_vol_surge or prev_buy_pct <= 0.45)
     allow_long_cvd = inst_buyers_active if getattr(config, "ENABLE_CVD_FILTER", True) else True
     allow_short_cvd = inst_sellers_active if getattr(config, "ENABLE_CVD_FILTER", True) else True
 
@@ -397,51 +444,56 @@ def evaluate_signal(structure: dict, candles_15m: list, current_price: float, se
     bull_confirm = (cl > o) and (cl >= ema9) and (cl > prev_cl) and (upper_wick_ratio <= 0.28)
     bear_confirm = (cl < o) and (cl <= ema9) and (cl < prev_cl) and (lower_wick_ratio <= 0.28)
 
-    vol_spike_ok = vol >= vol_sma20 * 1.15
+    vol_spike_ok = vol >= vol_sma20 * 1.20
+    ev_vol_surge = vol >= vol_sma20 * 1.35
     touched_bull_ob = bool(bull_ob and (l <= bull_ob[1] + atr * 0.15) and (cl >= bull_ob[0]))
     touched_bear_ob = bool(bear_ob and (h >= bear_ob[0] - atr * 0.15) and (cl <= bear_ob[1]))
-    min_adx = 20.0
+    min_adx = 22.0
 
-    # STRATEGY 00 (TOP PRIORITY — SCORE 99.8): GAUTAM JHA 4H EVENT LEVEL REVERSAL
+    # STRATEGY 00 (TOP PRIORITY — SCORE 99.8): GAUTAM JHA 4H EVENT LEVEL REVERSAL (RARE HIGH-PAYOFF SNIPER)
+    # Only fires when REAL big buyers/sellers enter (>=60% candle taker dominance + >=54% CVD + 1.35x Volume Surge + 4H Sweep Takeover).
+    # Targets exact opposite 4H Event Liquidity (min 2.0R, up to 4.0R big payoff!).
     ev_dir, ev_sl, ev_tf, _ = _detect_event_level_signal(structure, closed_15, atr)
     strong_bear_crash = (htf_4h_bias == "BEARISH" and htf_1h_bias == "BEARISH" and adx >= 26.0)
     strong_bull_pump = (htf_4h_bias == "BULLISH" and htf_1h_bias == "BULLISH" and adx >= 26.0)
-    ev_buyers_ok = (c_buy_pct >= 0.58) and (cvd_ratio >= 0.53) and vol_spike_ok
-    ev_sellers_ok = (c_buy_pct <= 0.42) and (cvd_ratio <= 0.47) and vol_spike_ok
+    ev_buyers_ok = (c_buy_pct >= 0.60) and (cvd_ratio >= 0.54) and ev_vol_surge
+    ev_sellers_ok = (c_buy_pct <= 0.40) and (cvd_ratio <= 0.46) and ev_vol_surge
+    ev_long_tp = structure.get("event_4h_high") or range_ceil
+    ev_short_tp = structure.get("event_4h_low") or range_floor
     if ev_dir == "LONG" and live_long_ok and (not strong_bear_crash) and _btc_leader_allows(symbol, "LONG") and ev_buyers_ok and (rsi <= 62.0) and funding <= max_long_f and not (cl > parsed[-4][0] and three_bar_run > atr * 2.5):
-        return _build_trade_levels("LONG", current_price or cl, ev_sl, atr, f"Event Level Reversal ({ev_tf} Liquidity)", 99.8, c_time, symbol, tp_mults=(2.00, 3.50, 5.50), sl_atr_floor=1.25)
+        return _build_trade_levels("LONG", current_price or cl, ev_sl, atr, f"Event Level Reversal ({ev_tf} Liquidity)", 99.8, c_time, symbol, tp_mults=(3.00, 3.00, 3.00), sl_atr_floor=1.45, structural_tp=ev_long_tp, min_rr=2.00, max_rr=4.00)
     if ev_dir == "SHORT" and live_short_ok and (not strong_bull_pump) and _btc_leader_allows(symbol, "SHORT") and ev_sellers_ok and (rsi >= 38.0) and funding >= min_short_f and not (cl < parsed[-4][0] and three_bar_run > atr * 2.5):
-        return _build_trade_levels("SHORT", current_price or cl, ev_sl, atr, f"Event Level Reversal ({ev_tf} Liquidity)", 99.8, c_time, symbol, tp_mults=(2.00, 3.50, 5.50), sl_atr_floor=1.25)
+        return _build_trade_levels("SHORT", current_price or cl, ev_sl, atr, f"Event Level Reversal ({ev_tf} Liquidity)", 99.8, c_time, symbol, tp_mults=(3.00, 3.00, 3.00), sl_atr_floor=1.45, structural_tp=ev_short_tp, min_rr=2.00, max_rr=4.00)
 
-    # STRATEGY 0 (SCORE 99.5): GAUTAM JHA PANIC POINT + UNSWEPT OTHER-PARTY LIQUIDITY
-    pp_dir, pp_sl, _ = _detect_panic_point_setup(closed_15, atr)
+    # STRATEGY 0 (SCORE 99.5): GAUTAM JHA PANIC POINT + UNSWEPT OTHER-PARTY LIQUIDITY (Direct TP = Intact Opposite Party SL!)
+    pp_dir, pp_sl, pp_target = _detect_panic_point_setup(closed_15, atr)
     if pp_dir == "LONG" and (not is_choppy) and (adx >= min_adx) and long_bias_ok and long_htf_ok and bull_confirm and allow_long_cvd and funding <= max_long_f:
-        return _build_trade_levels("LONG", current_price or cl, pp_sl, atr, "Operator Panic Point (Unswept High)", 99.5, c_time, symbol)
+        return _build_trade_levels("LONG", current_price or cl, pp_sl, atr, "Operator Panic Point (Unswept High)", 99.5, c_time, symbol, sl_atr_floor=1.50, structural_tp=pp_target, min_rr=1.50, max_rr=2.80)
     if pp_dir == "SHORT" and (not is_choppy) and (adx >= min_adx) and short_bias_ok and short_htf_ok and bear_confirm and allow_short_cvd and funding >= min_short_f:
-        return _build_trade_levels("SHORT", current_price or cl, pp_sl, atr, "Operator Panic Point (Unswept Low)", 99.5, c_time, symbol)
+        return _build_trade_levels("SHORT", current_price or cl, pp_sl, atr, "Operator Panic Point (Unswept Low)", 99.5, c_time, symbol, sl_atr_floor=1.50, structural_tp=pp_target, min_rr=1.50, max_rr=2.80)
 
     # STRATEGY 1: PDH/PDL & ASIAN LIQUIDITY SWEEP REVERSAL
     d_low = pdl or day_low_24h or structure.get("asian_low")
     if d_low and long_bias_ok and long_htf_ok and long_room_ok and funding <= max_long_f and allow_long_cvd:
         if (lowest_recent <= d_low + atr * 0.08) and (cl > d_low) and bull_confirm and (lower_wick_ratio >= 0.30 or body_ratio >= 0.46):
-            return _build_trade_levels("LONG", current_price or cl, lowest_recent, atr, "Sniper PDH/PDL Liquidity Sweep", 98.5, c_time, symbol)
+            return _build_trade_levels("LONG", current_price or cl, lowest_recent, atr, "Sniper PDH/PDL Liquidity Sweep", 98.5, c_time, symbol, structural_tp=range_ceil, min_rr=1.50, max_rr=2.50)
     d_high = pdh or day_high_24h or structure.get("asian_high")
     if d_high and short_bias_ok and short_htf_ok and short_room_ok and funding >= min_short_f and allow_short_cvd:
         if (highest_recent >= d_high - atr * 0.08) and (cl < d_high) and bear_confirm and (upper_wick_ratio >= 0.30 or body_ratio >= 0.46):
-            return _build_trade_levels("SHORT", current_price or cl, highest_recent, atr, "Sniper PDH/PDL Liquidity Sweep", 98.5, c_time, symbol)
+            return _build_trade_levels("SHORT", current_price or cl, highest_recent, atr, "Sniper PDH/PDL Liquidity Sweep", 98.5, c_time, symbol, structural_tp=range_floor, min_rr=1.50, max_rr=2.50)
 
-    # STRATEGY 2: CHoCH + FVG + VOLUME DISPLACEMENT BREAK (Anti-Fakeout)
+    # STRATEGY 2: CHoCH + FVG + VOLUME DISPLACEMENT BREAK (Structural Opposite Liquidity TP)
     if getattr(config, "ENABLE_CHOCH_STRATEGY", True) and (not is_choppy) and (adx >= 24.0) and choch_status != "NONE" and choch_level:
         strong_disp_vol = vol >= (vol_sma20 * 1.35)
         if choch_status == "BEARISH_CHOCH" and short_bias_ok and short_htf_ok and short_room_ok and vwap_short_ok and (not in_discount) and allow_short_cvd and funding >= min_short_f:
             if bear_confirm and (cl < choch_level) and ((choch_level - cl) <= atr * 0.55) and (body_ratio >= 0.52) and strong_disp_vol and bear_fvg:
-                return _build_trade_levels("SHORT", current_price or cl, max(highest_recent, choch_level + atr * 0.35), atr, "Sniper CHoCH + FVG Breakdown", 99.0, c_time, symbol)
+                return _build_trade_levels("SHORT", current_price or cl, max(highest_recent, choch_level + atr * 0.35), atr, "Sniper CHoCH + FVG Breakdown", 99.0, c_time, symbol, structural_tp=range_floor, min_rr=1.50, max_rr=2.50)
         if choch_status == "BULLISH_CHOCH" and long_bias_ok and long_htf_ok and long_room_ok and vwap_long_ok and (not in_premium) and allow_long_cvd and funding <= max_long_f:
             if bull_confirm and (cl > choch_level) and ((cl - choch_level) <= atr * 0.55) and (body_ratio >= 0.52) and strong_disp_vol and bull_fvg:
-                return _build_trade_levels("LONG", current_price or cl, min(lowest_recent, choch_level - atr * 0.35), atr, "Sniper CHoCH + FVG Breakout", 99.0, c_time, symbol)
+                return _build_trade_levels("LONG", current_price or cl, min(lowest_recent, choch_level - atr * 0.35), atr, "Sniper CHoCH + FVG Breakout", 99.0, c_time, symbol, structural_tp=range_ceil, min_rr=1.50, max_rr=2.50)
 
-    # STRATEGY 3: DAILY EXPANSION BREAKOUT
-    if getattr(config, "ENABLE_DAILY_BREAKOUT", True) and (not is_choppy) and (adx >= 21.0):
+    # STRATEGY 3: DAILY EXPANSION BREAKOUT (Open-air breakout beyond PDH/PDL -> 2.0R structural expansion)
+    if getattr(config, "ENABLE_DAILY_BREAKOUT", True) and (not is_choppy) and (adx >= 22.0):
         bh = pdh or day_high_24h
         if bh and long_bias_ok and long_htf_ok and vwap_long_ok and funding <= max_long_f and allow_long_cvd:
             if (cl > bh) and ((cl - bh) <= atr * 0.38) and (prev_cl <= bh + atr * 0.12) and bull_confirm and (body_ratio >= 0.52) and (vol_spike_ok or bull_fvg):
@@ -451,30 +503,30 @@ def evaluate_signal(structure: dict, candles_15m: list, current_price: float, se
             if (cl < bl) and ((bl - cl) <= atr * 0.38) and (prev_cl >= bl - atr * 0.12) and bear_confirm and (body_ratio >= 0.52) and (vol_spike_ok or bear_fvg):
                 return _build_trade_levels("SHORT", current_price or cl, max(h, prev_h, ema20), atr, "Sniper Daily Low Breakdown", 98.0, c_time, symbol)
 
-    # STRATEGY 4: 24H MACRO SWING LIQUIDITY TRAP
+    # STRATEGY 4: 24H MACRO SWING LIQUIDITY TRAP (Structural Opposite Liquidity TP)
     if long_bias_ok and long_htf_ok and long_room_ok and funding <= max_long_f and in_discount and allow_long_cvd:
         if (lowest_recent <= sl - atr * 0.05) and (cl > sl) and bull_confirm and (lower_wick_ratio >= 0.32 or body_ratio >= 0.48) and (vol_spike_ok or bull_fvg):
-            return _build_trade_levels("LONG", current_price or cl, lowest_recent, atr, "24H Macro Swing Liquidity Trap", 97.0, c_time, symbol)
+            return _build_trade_levels("LONG", current_price or cl, lowest_recent, atr, "24H Macro Swing Liquidity Trap", 97.0, c_time, symbol, structural_tp=range_ceil, min_rr=1.50, max_rr=2.50)
     if short_bias_ok and short_htf_ok and short_room_ok and funding >= min_short_f and in_premium and allow_short_cvd:
         if (highest_recent >= sh + atr * 0.05) and (cl < sh) and bear_confirm and (upper_wick_ratio >= 0.32 or body_ratio >= 0.48) and (vol_spike_ok or bear_fvg):
-            return _build_trade_levels("SHORT", current_price or cl, highest_recent, atr, "24H Macro Swing Liquidity Trap", 97.0, c_time, symbol)
+            return _build_trade_levels("SHORT", current_price or cl, highest_recent, atr, "24H Macro Swing Liquidity Trap", 97.0, c_time, symbol, structural_tp=range_floor, min_rr=1.50, max_rr=2.50)
 
-    # STRATEGY 5: EMA20 + ORDER BLOCK + VWAP TREND PULLBACK
+    # STRATEGY 5: EMA20 + ORDER BLOCK + VWAP TREND PULLBACK (Structural Opposite Liquidity TP)
     if not is_choppy and adx >= min_adx:
         ec = current_price or cl
         if long_bias_ok and long_htf_ok and long_room_ok and vwap_long_ok and (ema9 > ema20 > ema50) and (((l <= ema20 * 1.003) and (cl >= ema20)) or touched_bull_ob):
             if bull_confirm and (body_ratio >= 0.48) and (bull_fvg or vol_spike_ok) and funding <= max_long_f and allow_long_cvd and (not in_premium):
-                return _build_trade_levels("LONG", ec, min(l, prev_l, lowest_recent), atr, "Sniper EMA + OB Trend Pullback", 96.5, c_time, symbol)
+                return _build_trade_levels("LONG", ec, min(l, prev_l, lowest_recent), atr, "Sniper EMA + OB Trend Pullback", 96.5, c_time, symbol, structural_tp=range_ceil, min_rr=1.50, max_rr=2.50)
         if short_bias_ok and short_htf_ok and short_room_ok and vwap_short_ok and (ema9 < ema20 < ema50) and (((h >= ema20 * 0.997) and (cl <= ema20)) or touched_bear_ob):
             if bear_confirm and (body_ratio >= 0.48) and (bear_fvg or vol_spike_ok) and funding >= min_short_f and allow_short_cvd and (not in_discount):
-                return _build_trade_levels("SHORT", ec, max(h, prev_h, highest_recent), atr, "Sniper EMA + OB Trend Pullback", 96.5, c_time, symbol)
+                return _build_trade_levels("SHORT", ec, max(h, prev_h, highest_recent), atr, "Sniper EMA + OB Trend Pullback", 96.5, c_time, symbol, structural_tp=range_floor, min_rr=1.50, max_rr=2.50)
 
-    # STRATEGY 6: STRONG MOMENTUM VWAP + CVD TREND CONTINUATION
+    # STRATEGY 6: STRONG MOMENTUM VWAP + CVD TREND CONTINUATION (Structural Opposite Liquidity TP)
     if not is_choppy and adx >= 24.0:
         ec = current_price or cl
         if long_bias_ok and long_htf_ok and long_room_ok and vwap_long_ok and (ema9 > ema20 > ema50) and bull_confirm and allow_long_cvd and (body_ratio >= 0.54) and (bull_fvg or vol_spike_ok) and (cvd_ratio >= 0.57) and funding <= max_long_f and (not in_premium):
-            return _build_trade_levels("LONG", ec, min(l, prev_l, ema20), atr, "Momentum VWAP + CVD Continuation", 95.5, c_time, symbol)
+            return _build_trade_levels("LONG", ec, min(l, prev_l, ema20), atr, "Momentum VWAP + CVD Continuation", 95.5, c_time, symbol, structural_tp=range_ceil, min_rr=1.50, max_rr=2.50)
         if short_bias_ok and short_htf_ok and short_room_ok and vwap_short_ok and (ema9 < ema20 < ema50) and bear_confirm and allow_short_cvd and (body_ratio >= 0.54) and (bear_fvg or vol_spike_ok) and (cvd_ratio <= 0.43) and funding >= min_short_f and (not in_discount):
-            return _build_trade_levels("SHORT", ec, max(h, prev_h, ema20), atr, "Momentum VWAP + CVD Continuation", 95.5, c_time, symbol)
+            return _build_trade_levels("SHORT", ec, max(h, prev_h, ema20), atr, "Momentum VWAP + CVD Continuation", 95.5, c_time, symbol, structural_tp=range_floor, min_rr=1.50, max_rr=2.50)
 
     return None
