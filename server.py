@@ -262,41 +262,117 @@ def add_capital_step(amount_usd: float = 58.0) -> None:
     database.set_setting("added_capital_usd", str(max(0.0, round(cur_added + amount_usd, 2))))
 
 st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap');
 [data-stale="true"], .stApp [data-stale="true"], div[data-testid="stAppViewBlockContainer"] * { opacity: 1 !important; transition: none !important; filter: none !important; }
 div[data-testid="stStatusWidget"] { display: none !important; }
-body, .stApp { background-color: #040711; color: #f8fafc; font-family: 'Inter', sans-serif; }
-.block-container { padding-top: 3.6rem !important; padding-bottom: 2.2rem !important; max-width: 1180px; }
-.top-bar { background: linear-gradient(135deg, #0f172a 0%, #090d16 100%); border: 1px solid #1e293b; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-.brand-title { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.05em; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
-.brand-sub { font-size: 0.72rem; color: #94a3b8; margin-top: 3px; }
-.status-pill { padding: 5px 11px; border-radius: 6px; font-size: 0.70rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
-.kpi-grid, .market-grid, .guard-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
-@media (min-width: 768px) { .kpi-grid, .guard-grid { grid-template-columns: repeat(4, 1fr); } }
-@media (min-width: 900px) { .market-grid { grid-template-columns: repeat(4, 1fr); } }
-.kpi-box, .mkt-card { background: #0a0f1d; border: 1px solid #1e293b; border-radius: 10px; padding: 12px 14px; }
-.kpi-title { color: #94a3b8; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
-.kpi-val { font-size: 1.25rem; font-weight: 800; font-family: 'JetBrains Mono', monospace; color: #38bdf8; }
-.kpi-sub { color: #64748b; font-size: 0.70rem; margin-top: 3px; }
-.sec-title { font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #cbd5e1; margin: 14px 0 8px 0; }
+body, .stApp { background: radial-gradient(circle at top right, #0c1428 0%, #040711 55%); color: #f8fafc; font-family: 'Inter', sans-serif; }
+section[data-testid="stSidebar"] { background: #070c18 !important; border-right: 1px solid #1e293b; }
+section[data-testid="stSidebar"] * { color: #e2e8f0; }
+.block-container { padding-top: 2.8rem !important; padding-bottom: 2.4rem !important; max-width: 1200px; }
+
+/* TOP HEADER & LIVE TICKER SLIDE */
+.top-bar { background: linear-gradient(135deg, rgba(15,23,42,0.95) 0%, rgba(9,13,22,0.98) 100%); border: 1px solid rgba(56,189,248,0.22); border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+.brand-title { font-size: 1.10rem; font-weight: 800; letter-spacing: 0.06em; color: #f8fafc; font-family: 'JetBrains Mono', monospace; }
+.brand-sub { font-size: 0.72rem; color: #94a3b8; margin-top: 4px; }
+.status-pill { padding: 6px 12px; border-radius: 999px; font-size: 0.70rem; font-weight: 800; letter-spacing: 0.04em; font-family: 'JetBrains Mono', monospace; }
+
+.ticker-wrap { overflow: hidden; background: rgba(10,15,29,0.92); border: 1px solid #1e293b; border-radius: 10px; padding: 7px 0; margin-bottom: 14px; white-space: nowrap; }
+.ticker-track { display: inline-block; animation: sr-marquee 34s linear infinite; }
+.ticker-wrap:hover .ticker-track { animation-play-state: paused; }
+@keyframes sr-marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+.tick-item { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; }
+.tick-sym { color: #cbd5e1; font-weight: 700; }
+.tick-px { color: #f8fafc; font-weight: 800; }
+
+/* KPI & CARD GRIDS */
+.kpi-grid, .market-grid, .guard-grid, .spec-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+@media (min-width: 768px) { .kpi-grid, .guard-grid { grid-template-columns: repeat(4, 1fr); } .spec-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 960px) { .market-grid { grid-template-columns: repeat(4, 1fr); } }
+.kpi-box { background: linear-gradient(180deg, rgba(13,20,38,0.96) 0%, rgba(8,13,24,0.98) 100%); border: 1px solid #1e293b; border-top: 2px solid #38bdf8; border-radius: 11px; padding: 12px 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.22); }
+.kpi-box.green { border-top-color: #10b981; }
+.kpi-box.amber { border-top-color: #f59e0b; }
+.kpi-box.violet { border-top-color: #a855f7; }
+.kpi-title { color: #94a3b8; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 5px; }
+.kpi-val { font-size: 1.28rem; font-weight: 800; font-family: 'JetBrains Mono', monospace; color: #38bdf8; }
+.kpi-sub { color: #64748b; font-size: 0.70rem; margin-top: 4px; }
+
+.sec-title { font-size: 0.82rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: #e2e8f0; margin: 16px 0 9px 0; display: flex; align-items: center; gap: 6px; }
+.mkt-card { background: rgba(10,15,29,0.94); border: 1px solid #1e293b; border-radius: 11px; padding: 12px 14px; transition: border-color 0.2s ease; }
 .mkt-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
-.mkt-name { font-size: 0.74rem; font-weight: 700; color: #e2e8f0; }
+.mkt-name { font-size: 0.75rem; font-weight: 700; color: #f1f5f9; }
 .mkt-price { font-size: 1.18rem; font-weight: 800; font-family: 'JetBrains Mono', monospace; margin: 3px 0 6px 0; }
-.tag-bull { background: rgba(16,185,129,0.14); color: #10b981; border: 1px solid rgba(16,185,129,0.4); padding: 2px 6px; border-radius: 5px; font-size: 0.62rem; font-weight: 700; }
-.tag-bear { background: rgba(239,68,68,0.14); color: #ef4444; border: 1px solid rgba(239,68,68,0.4); padding: 2px 6px; border-radius: 5px; font-size: 0.62rem; font-weight: 700; }
-.tag-neut { background: rgba(245,158,11,0.14); color: #f59e0b; border: 1px solid rgba(245,158,11,0.4); padding: 2px 6px; border-radius: 5px; font-size: 0.62rem; font-weight: 700; }
+.tag-bull { background: rgba(16,185,129,0.14); color: #10b981; border: 1px solid rgba(16,185,129,0.4); padding: 2px 7px; border-radius: 5px; font-size: 0.61rem; font-weight: 700; }
+.tag-bear { background: rgba(239,68,68,0.14); color: #ef4444; border: 1px solid rgba(239,68,68,0.4); padding: 2px 7px; border-radius: 5px; font-size: 0.61rem; font-weight: 700; }
+.tag-neut { background: rgba(245,158,11,0.14); color: #f59e0b; border: 1px solid rgba(245,158,11,0.4); padding: 2px 7px; border-radius: 5px; font-size: 0.61rem; font-weight: 700; }
 .mkt-row { display: flex; justify-content: space-between; font-size: 0.68rem; color: #94a3b8; border-top: 1px solid #131c31; padding-top: 4px; margin-top: 4px; }
-.guard-box { background: #080d18; border: 1px solid #172238; border-radius: 8px; padding: 9px 11px; font-size: 0.70rem; color: #94a3b8; }
-.pos-card { background: #0d1527; border-left: 4px solid #38bdf8; border-radius: 8px; padding: 11px 13px; margin-bottom: 8px; border-top: 1px solid #1e293b; border-right: 1px solid #1e293b; border-bottom: 1px solid #1e293b; }
-.event-desk { background: linear-gradient(135deg, #1a132b 0%, #0d1224 100%); border: 1px solid rgba(245,158,11,0.45); border-radius: 12px; padding: 13px 15px; margin: 12px 0 14px 0; }
-.event-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.event-title { font-size: 0.84rem; font-weight: 800; letter-spacing: 0.06em; color: #fbbf24; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; }
-.event-badge { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.5); padding: 2px 8px; border-radius: 6px; font-size: 0.66rem; font-weight: 700; }
-.event-card { background: rgba(15,23,42,0.88); border-left: 4px solid #fbbf24; border-top: 1px solid rgba(245,158,11,0.28); border-right: 1px solid rgba(245,158,11,0.28); border-bottom: 1px solid rgba(245,158,11,0.28); border-radius: 8px; padding: 11px 13px; margin-bottom: 8px; }
-.event-empty { font-size: 0.74rem; color: #cbd5e1; background: rgba(15,23,42,0.55); border: 1px dashed rgba(245,158,11,0.35); border-radius: 8px; padding: 10px 12px; }
+
+.guard-box { background: rgba(8,13,24,0.92); border: 1px solid #172238; border-radius: 9px; padding: 9px 12px; font-size: 0.70rem; color: #94a3b8; }
+.prog-bg { width: 100%; height: 5px; background: #1e293b; border-radius: 99px; margin-top: 6px; overflow: hidden; }
+.prog-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #38bdf8, #10b981); }
+
+/* POSITIONS & EVENT DESK */
+.pos-card { background: rgba(13,21,39,0.95); border-left: 4px solid #38bdf8; border-radius: 10px; padding: 12px 14px; margin-bottom: 9px; border-top: 1px solid #1e293b; border-right: 1px solid #1e293b; border-bottom: 1px solid #1e293b; }
+.rr-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 0.66rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; margin-left: 4px; }
+.rr-sl { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
+.rr-tp { background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+
+.event-desk { background: linear-gradient(135deg, rgba(28,20,48,0.96) 0%, rgba(12,17,34,0.98) 100%); border: 1px solid rgba(251,191,36,0.42); border-radius: 13px; padding: 14px 16px; margin: 12px 0 14px 0; box-shadow: 0 6px 20px rgba(245,158,11,0.08); }
+.event-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.event-title { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.06em; color: #fbbf24; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; }
+.event-badge { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); padding: 3px 9px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+.event-card { background: rgba(15,23,42,0.90); border-left: 4px solid #fbbf24; border-top: 1px solid rgba(245,158,11,0.28); border-right: 1px solid rgba(245,158,11,0.28); border-bottom: 1px solid rgba(245,158,11,0.28); border-radius: 9px; padding: 12px 14px; margin-bottom: 8px; }
+.event-empty { font-size: 0.74rem; color: #cbd5e1; background: rgba(15,23,42,0.58); border: 1px dashed rgba(245,158,11,0.35); border-radius: 9px; padding: 11px 13px; line-height: 1.45; }
+
+/* STRATEGY SPEC CARDS */
+.spec-card { background: rgba(10,15,29,0.95); border: 1px solid #1e293b; border-left: 3px solid #38bdf8; border-radius: 10px; padding: 12px 14px; }
+.spec-card.gold { border-left-color: #fbbf24; }
+.spec-card.green { border-left-color: #10b981; }
+.spec-card.violet { border-left-color: #a855f7; }
+.spec-h { font-size: 0.78rem; font-weight: 800; color: #f8fafc; margin-bottom: 5px; }
+.spec-p { font-size: 0.72rem; color: #94a3b8; line-height: 1.48; }
 </style>""", unsafe_allow_html=True)
 
-def _render_dashboard_body():
-    payload = fetch_vault_payload()
+def _render_sidebar(payload: Dict[str, Any]):
+    mode = payload.get("mode", "PAPER")
+    auto_on = payload.get("auto_trade_enabled", True)
+    comp = payload.get("compounding", {})
+    c_mult = float(comp.get("lot_multiplier", 1.0))
+    c_act_eq = float(comp.get("active_trading_equity_usd", config.START_EQUITY))
+
+    with st.sidebar:
+        st.markdown("### ⚡ SR QuantX Command")
+        st.caption(f"Mode: **{mode}** • Status: **{'ONLINE' if auto_on else 'PAUSED'}**")
+        st.markdown("---")
+
+        st.markdown("#### 🎛️ Radar Display Controls")
+        disp_n = st.slider("Spotlight Coins", min_value=4, max_value=16, value=int(getattr(config, "DISPLAY_SCANNER_CARDS", 8)), step=2)
+        bias_filter = st.selectbox("Filter Radar Bias", ["All Assets", "Bullish Only", "Bearish Only", "Breakouts Only"], index=0)
+        show_ticker = st.toggle("Show Live Ticker Slide", value=True)
+
+        st.markdown("---")
+        st.markdown("#### ⚙️ Engine Actions")
+        if st.button("⏯ Pause / Resume Engine", use_container_width=True, key="sb_toggle"):
+            toggle_bot_state()
+            st.rerun()
+        if st.button("➕ Add ₹5,000 ($58) Capital", use_container_width=True, key="sb_cap"):
+            add_capital_step(58.0)
+            st.rerun()
+        if st.button("🔄 Force Sync Now", use_container_width=True, key="sb_sync"):
+            global _LAST_FETCH_TS
+            _LAST_FETCH_TS = 0.0
+            st.rerun()
+
+        st.markdown("---")
+        st.markdown("#### 🛡️ Active Risk Desk")
+        st.caption(f"• Active Risk: **{config.RISK_PCT*100:.1f}% – {config.A_PLUS_RISK_PCT*100:.1f}%** (~${c_act_eq*config.RISK_PCT:.2f})")
+        st.caption(f"• Lot Multiplier: **{c_mult:.2f}x**")
+        st.caption(f"• Daily Profit Lock: **+${config.DAILY_PROFIT_TARGET * max(1.0, c_mult):.2f}**")
+        st.caption(f"• Daily Max Loss: **-${config.MAX_DAILY_LOSS * max(1.0, c_mult):.2f}**")
+        st.caption("• Exit Engine: **Pure Direct SL / Direct TP**")
+
+    return disp_n, bias_filter, show_ticker
+
+def _render_dashboard_body(disp_n: int, bias_filter: str, show_ticker: bool, payload: Dict[str, Any]):
     mode, auto_on = payload.get("mode", "PAPER"), payload.get("auto_trade_enabled", True)
     wallet = payload.get("wallet", {})
     bal_usd = float(wallet.get("balance_usd") or config.START_EQUITY)
@@ -315,14 +391,32 @@ def _render_dashboard_body():
     ev_pnl = round(sum(float(tr.get("realized_pnl_usd") or 0.0) for tr in event_history), 2)
     ev_wr = round((ev_wins / len(ev_closed)) * 100.0, 1) if ev_closed else 0.0
 
+    # 1. INSTITUTIONAL HEADER BAR
     s_bg = "rgba(16,185,129,0.14)" if auto_on else "rgba(239,68,68,0.14)"
     s_bd = "#10b981" if auto_on else "#ef4444"
     s_tx = f"● {mode} ENGINE ONLINE" if auto_on else "⏸ ENGINE PAUSED"
-    st.markdown(f'<div class="top-bar"><div><div class="brand-title">⚡ SR QUANTX — ALGO TERMINAL</div><div class="brand-sub">{payload.get("session", "ACTIVE")} • {payload.get("killzone_name", "OFF_HOURS").replace("_", " ")} • 25x Leverage • Background Radar: 120+ Delta Assets ({len(markets)} Deep-Scanned)</div></div><div class="status-pill" style="background:{s_bg};border:1px solid {s_bd};color:{s_bd};">{s_tx}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="top-bar"><div><div class="brand-title">⚡ SR QUANTX — INSTITUTIONAL TERMINAL</div><div class="brand-sub">{payload.get("session", "ACTIVE")} • {payload.get("killzone_name", "OFF_HOURS").replace("_", " ")} • 25x Leverage • Pure Direct SL/TP • {len(markets)} Deep-Scanned Assets</div></div><div class="status-pill" style="background:{s_bg};border:1px solid {s_bd};color:{s_bd};">{s_tx}</div></div>', unsafe_allow_html=True)
 
+    # 2. LIVE SCROLLING TICKER SLIDE
+    if show_ticker and markets:
+        priority_syms = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "PAXGUSDT", "XRPUSDT", "BNBUSDT", "AVAXUSDT", "DOGEUSDT", "SUIUSDT", "LINKUSDT"]
+        tick_syms = [s for s in priority_syms if s in markets] + [s for s in list(markets.keys()) if s not in priority_syms][:6]
+        tick_chunks = []
+        for s in tick_syms[:12]:
+            m = markets[s]
+            short_s = s.replace("USDT", "")
+            bias = m.get("macro_bias", "NEUTRAL")
+            b_clr = "#10b981" if bias == "BULLISH" else ("#ef4444" if bias == "BEARISH" else "#f59e0b")
+            arrow = "▲" if bias == "BULLISH" else ("▼" if bias == "BEARISH" else "•")
+            tick_chunks.append(f'<span class="tick-item"><span class="tick-sym">{short_s}</span><span class="tick-px">{_fmt_p(float(m.get("price") or 0))}</span><span style="color:{b_clr};font-weight:700;">{arrow} {float(m.get("cvd_pct") or 50):.0f}%</span></span>')
+        strip_html = "".join(tick_chunks)
+        st.markdown(f'<div class="ticker-wrap"><div class="ticker-track">{strip_html}{strip_html}</div></div>', unsafe_allow_html=True)
+
+    # 3. PRIMARY PORTFOLIO KPI GRID
     pnl_clr, upnl_clr = ("#10b981" if realized_pnl >= 0 else "#ef4444"), ("#10b981" if unrealized_pnl >= 0 else "#ef4444")
-    st.markdown(f'<div class="kpi-grid"><div class="kpi-box"><div class="kpi-title">PORTFOLIO EQUITY</div><div class="kpi-val">${bal_usd:,.2f}</div><div class="kpi-sub">₹{bal_usd*USD_INR:,.0f} • Free: ${avail_usd:,.2f}</div></div><div class="kpi-box"><div class="kpi-title">NET REALIZED PNL</div><div class="kpi-val" style="color:{pnl_clr};">${realized_pnl:+.2f}</div><div class="kpi-sub">₹{realized_pnl*USD_INR:+,.0f} • Expectancy: ${stats.get("expectancy_usd",0.0):+.2f}</div></div><div class="kpi-box"><div class="kpi-title">OPEN FLOATING PNL</div><div class="kpi-val" style="color:{upnl_clr};">${unrealized_pnl:+.2f}</div><div class="kpi-sub">Active: {len(active_list)}/{config.MAX_OPEN_TRADES} • Margin: ${used_margin:.2f}</div></div><div class="kpi-box"><div class="kpi-title">WIN RATE & PROFIT FACTOR</div><div class="kpi-val">{stats.get("win_rate",0.0):.1f}%</div><div class="kpi-sub">{stats.get("wins",0)}W / {stats.get("losses",0)}L • PF: {stats.get("profit_factor",0.0):.2f} • DD: -{stats.get("max_drawdown_pct",0.0):.1f}%</div></div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-grid"><div class="kpi-box"><div class="kpi-title">PORTFOLIO EQUITY</div><div class="kpi-val">${bal_usd:,.2f}</div><div class="kpi-sub">₹{bal_usd*USD_INR:,.0f} • Free: ${avail_usd:,.2f}</div></div><div class="kpi-box green"><div class="kpi-title">NET REALIZED PNL</div><div class="kpi-val" style="color:{pnl_clr};">${realized_pnl:+.2f}</div><div class="kpi-sub">₹{realized_pnl*USD_INR:+,.0f} • Expectancy: ${stats.get("expectancy_usd",0.0):+.2f}</div></div><div class="kpi-box amber"><div class="kpi-title">OPEN FLOATING PNL</div><div class="kpi-val" style="color:{upnl_clr};">${unrealized_pnl:+.2f}</div><div class="kpi-sub">Active: {len(active_list)}/{config.MAX_OPEN_TRADES} • Margin: ${used_margin:.2f}</div></div><div class="kpi-box violet"><div class="kpi-title">WIN RATE &amp; PROFIT FACTOR</div><div class="kpi-val">{stats.get("win_rate",0.0):.1f}%</div><div class="kpi-sub">{stats.get("wins",0)}W / {stats.get("losses",0)}L • PF: {stats.get("profit_factor",0.0):.2f} • DD: -{stats.get("max_drawdown_pct",0.0):.1f}%</div></div></div>', unsafe_allow_html=True)
 
+    # 4. 15-DAY COMPOUNDING & WITHDRAWAL VAULT
     c_15d = float(comp.get("cycle_15d_net_pnl_usd", realized_pnl))
     c_gross = float(comp.get("total_gross_pnl_usd", realized_pnl))
     c_fees = float(comp.get("total_brokerage_usd", 0.0))
@@ -332,110 +426,121 @@ def _render_dashboard_body():
     c_stat = comp.get("scaling_status", "BASE LOT SIZE")
     c_clr = "#10b981" if c_15d >= 0 else "#ef4444"
 
-    st.markdown('<div class="sec-title">🏛️ 15-Day Compounding, Lot Scaling & Withdrawal Vault</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="kpi-grid"><div class="kpi-box"><div class="kpi-title">15-DAY NET PNL (AFTER FEES)</div><div class="kpi-val" style="color:{c_clr};">${c_15d:+.2f}</div><div class="kpi-sub">₹{c_15d*USD_INR:+,.0f} • Gross: ${c_gross:+.2f}</div></div><div class="kpi-box"><div class="kpi-title">FREE FOR WITHDRAWAL (70%)</div><div class="kpi-val" style="color:#10b981;">${c_with:.2f}</div><div class="kpi-sub">₹{c_with*USD_INR:,.0f} Safe to Withdraw</div></div><div class="kpi-box"><div class="kpi-title">COMPOUNDED TRADING CAP (30%)</div><div class="kpi-val">${c_act_eq:.2f}</div><div class="kpi-sub">Lot Scale: {c_mult:.2f}x ({c_stat})</div></div><div class="kpi-box"><div class="kpi-title">TOTAL BROKERAGE DEDUCTED</div><div class="kpi-val" style="color:#f59e0b;">-${c_fees:.2f}</div><div class="kpi-sub">-₹{c_fees*USD_INR:,.0f} (Delta Fee + GST Deducted)</div></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="sec-title">🏛️ 15-Day Compounding, Lot Scaling &amp; Withdrawal Vault</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-grid"><div class="kpi-box"><div class="kpi-title">15-DAY NET PNL (AFTER FEES)</div><div class="kpi-val" style="color:{c_clr};">${c_15d:+.2f}</div><div class="kpi-sub">₹{c_15d*USD_INR:+,.0f} • Gross: ${c_gross:+.2f}</div></div><div class="kpi-box green"><div class="kpi-title">FREE FOR WITHDRAWAL (70%)</div><div class="kpi-val" style="color:#10b981;">${c_with:.2f}</div><div class="kpi-sub">₹{c_with*USD_INR:,.0f} Safe to Withdraw</div></div><div class="kpi-box violet"><div class="kpi-title">COMPOUNDED TRADING CAP (30%)</div><div class="kpi-val">${c_act_eq:.2f}</div><div class="kpi-sub">Lot Scale: {c_mult:.2f}x ({c_stat})</div></div><div class="kpi-box amber"><div class="kpi-title">TOTAL BROKERAGE DEDUCTED</div><div class="kpi-val" style="color:#f59e0b;">-${c_fees:.2f}</div><div class="kpi-sub">-₹{c_fees*USD_INR:,.0f} (Delta Fee + GST)</div></div></div>', unsafe_allow_html=True)
 
+    # 5. DAILY GUARDRAILS & PROFIT-TARGET PROGRESS BAR
     dead_ok = "BLOCKED" if payload.get("is_dead_hour") else "ACTIVE"
     news_ok = "BLACKOUT" if payload.get("news_blackout") else "CLEAR"
-    st.markdown(f'<div class="guard-grid"><div class="guard-box"><b>DAILY TRADES:</b> <span style="color:#f8fafc;">{day_trades} / {config.MAX_DAILY_TRADES}</span></div><div class="guard-box"><b>DAILY LOSS LIMIT:</b> <span style="color:#f8fafc;">${day_pnl:+.2f} / -${config.MAX_DAILY_LOSS * max(1.0, c_mult):.2f}</span></div><div class="guard-box"><b>ACTIVE LOT RISK:</b> <span style="color:#38bdf8;">{config.RISK_PCT*100:.1f}% (~${c_act_eq*config.RISK_PCT:.2f})</span></div><div class="guard-box"><b>LIQUIDITY / NEWS:</b> <span style="color:#10b981;">{dead_ok} / {news_ok}</span></div></div>', unsafe_allow_html=True)
+    day_target = float(getattr(config, "DAILY_PROFIT_TARGET", 10.0)) * max(1.0, c_mult)
+    target_pct = max(0.0, min(100.0, (day_pnl / max(1e-6, day_target)) * 100.0))
+    st.markdown(f'<div class="guard-grid"><div class="guard-box"><b>DAILY TRADES:</b> <span style="color:#f8fafc;">{day_trades} / {config.MAX_DAILY_TRADES}</span><div class="prog-bg"><div class="prog-fill" style="width:{min(100.0, (day_trades/max(1,config.MAX_DAILY_TRADES))*100):.0f}%;"></div></div></div><div class="guard-box"><b>DAILY TARGET LOCK:</b> <span style="color:#10b981;">${day_pnl:+.2f} / +${day_target:.2f}</span><div class="prog-bg"><div class="prog-fill" style="width:{target_pct:.0f}%;"></div></div></div><div class="guard-box"><b>ACTIVE LOT RISK:</b> <span style="color:#38bdf8;">{config.RISK_PCT*100:.1f}% (~${c_act_eq*config.RISK_PCT:.2f})</span><div style="font-size:0.64rem;color:#64748b;margin-top:4px;">Max Loss: -${config.MAX_DAILY_LOSS * max(1.0, c_mult):.2f}</div></div><div class="guard-box"><b>LIQUIDITY / NEWS:</b> <span style="color:#10b981;">{dead_ok} / {news_ok}</span><div style="font-size:0.64rem;color:#64748b;margin-top:4px;">Open Slide Menu (☰) for Controls</div></div></div>', unsafe_allow_html=True)
 
+    # 6. DEDICATED 4H EVENT LEVEL SIGNAL DESK
     ev_pnl_clr = "#10b981" if ev_pnl >= 0 else "#ef4444"
     ev_status_txt = f"🔥 {len(event_active)} LIVE EVENT TRADE" if event_active else f"📡 WATCHING 4H LEVELS • {len(event_history)} TOTAL"
     ev_html = (
         f'<div class="event-desk">'
         f'<div class="event-head">'
-        f'<span class="event-title">⚡ EVENT LEVEL SIGNAL DESK (4H MAJOR REVERSAL)</span>'
+        f'<span class="event-title">⚡ EVENT LEVEL SIGNAL DESK (4H MAJOR LIQUIDITY REVERSAL)</span>'
         f'<span class="event-badge">{ev_status_txt} | WR: {ev_wr:.0f}% | Net: <span style="color:{ev_pnl_clr};">${ev_pnl:+.2f}</span></span>'
         f'</div>'
     )
     if event_active:
         for tr in event_active:
             upnl = float(tr.get("unrealized_pnl_usd") or 0.0)
-            rpnl = float(tr.get("realized_pnl_usd") or 0.0)
             u_clr = "#10b981" if upnl >= 0 else "#ef4444"
             side = tr.get("direction", "LONG")
             side_clr = "#10b981" if side == "LONG" else "#ef4444"
-            booked_tag = f" • Booked TP1: ${rpnl:+.2f}" if rpnl != 0 else ""
+            rr_val = abs(float(tr["tp1_price"]) - float(tr["entry_price"])) / max(1e-9, abs(float(tr["entry_price"]) - float(tr["stop_price"])))
             ev_html += (
                 f'<div class="event-card" style="border-left-color:{side_clr};">'
                 f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
-                f'<b style="font-size:0.90rem;color:#fef08a;">⚡ {tr.get("symbol")} • <span style="color:{side_clr};">{side}</span> ({tr.get("setup_name")}){booked_tag}</b>'
-                f'<span style="color:{u_clr};font-weight:800;font-size:0.95rem;">${upnl:+.2f} (₹{upnl*USD_INR:+,.0f})</span>'
+                f'<b style="font-size:0.90rem;color:#fef08a;">⚡ {tr.get("symbol")} • <span style="color:{side_clr};">{side}</span> ({tr.get("setup_name")})</b>'
+                f'<span style="color:{u_clr};font-weight:800;font-size:0.96rem;font-family:\'JetBrains Mono\',monospace;">${upnl:+.2f} (₹{upnl*USD_INR:+,.0f})</span>'
                 f'</div>'
-                f'<div style="font-size:0.74rem;color:#cbd5e1;margin-top:6px;">'
-                f'Entry: <b>{_fmt_p(float(tr["entry_price"]))}</b> | '
-                f'SL: <b style="color:#ef4444;">{_fmt_p(float(tr["stop_price"]))}</b> | '
-                f'TP1 (2.00R): <b style="color:#10b981;">{_fmt_p(float(tr["tp1_price"]))}</b> | '
-                f'TP2 (3.50R): <b style="color:#10b981;">{_fmt_p(float(tr["tp2_price"]))}</b> | '
-                f'Runner (5.50R): <b style="color:#fbbf24;">{_fmt_p(float(tr["tp3_price"]))}</b>'
+                f'<div style="font-size:0.74rem;color:#cbd5e1;margin-top:7px;">'
+                f'Entry: <b>{_fmt_p(float(tr["entry_price"]))}</b> '
+                f'<span class="rr-pill rr-sl">SL {_fmt_p(float(tr["stop_price"]))} (-1R)</span>'
+                f'<span class="rr-pill rr-tp">TP {_fmt_p(float(tr["tp1_price"]))} (+{rr_val:.2f}R)</span>'
                 f'</div></div>'
             )
     else:
         ev_html += (
             f'<div class="event-empty">'
-            f'Abhi koi <b>Event Level Signal</b> active nahi hai — Engine <b>{len(markets)} institutional coins</b> par <b>4H Major Liquidity Sweep Reversals</b> (Score 99.8 • 2.00R / 3.50R / 5.50R) scan kar raha hai. Jab bhi Event Signal trigger hoga, yahan live card dikhega.'
+            f'Abhi koi <b>4H Event Level Signal</b> active nahi hai — Engine <b>{len(markets)} institutional coins</b> par <b>4H Major Liquidity Sweep Reversals</b> (Score 99.8 • Real Institutional Buyers/Sellers ≥60% • Direct 1:2R–1:4R Liquidity TP) scan kar raha hai.'
             f'</div>'
         )
     ev_html += '</div>'
     st.markdown(ev_html, unsafe_allow_html=True)
 
-    disp_n = int(getattr(config, "DISPLAY_SCANNER_CARDS", 8))
-    st.markdown(f'<div class="sec-title">🔥 Live Spotlight Radar (Top {disp_n} Active Movers & Open Trades — Auto-Rotating from {len(markets)}+ Scanned Assets)</div>', unsafe_allow_html=True)
+    # 7. LIVE SPOTLIGHT RADAR (FILTERABLE FROM SLIDE SIDEBAR)
+    st.markdown(f'<div class="sec-title">🔥 Live Spotlight Radar (Top {disp_n} Movers • Filter: {bias_filter})</div>', unsafe_allow_html=True)
     if markets:
-        cards_html = '<div class="market-grid">'
         active_syms = {t.get("symbol") for t in active_list if t.get("symbol")}
         recent_closed_syms = {t.get("symbol") for t in vault_trades[:6] if t.get("stage") == "CLOSED" and t.get("symbol")}
-
         scored_mkts = []
         for sym, m in markets.items():
+            bias = m.get("macro_bias", "NEUTRAL")
             tier, heat, badge = _calc_mover_heat_score(sym, m, active_syms, recent_closed_syms)
+            if bias_filter == "Bullish Only" and bias != "BULLISH":
+                continue
+            if bias_filter == "Bearish Only" and bias != "BEARISH":
+                continue
+            if bias_filter == "Breakouts Only" and "BREAKOUT" not in badge and tier < 2:
+                continue
             scored_mkts.append((tier, heat, badge, sym, m))
         scored_mkts.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
-        for tier, heat, badge, sym, m in scored_mkts[:disp_n]:
-            p, bias, adx, cvd, rsi = float(m.get("price") or 0.0), m.get("macro_bias", "NEUTRAL"), float(m.get("adx") or 22.0), float(m.get("cvd_pct") or 50.0), float(m.get("rsi") or 50.0)
-            pdh, pdl, zone = float(m.get("pdh") or 0.0), float(m.get("pdl") or 0.0), m.get("zone_name", "EQUILIBRIUM")
-            t_cls, t_txt = ("tag-bull", "▲ BULLISH") if bias == "BULLISH" else (("tag-bear", "▼ BEARISH") if bias == "BEARISH" else ("tag-neut", "• NEUTRAL"))
-            p_clr = "#fbbf24" if "PAXG" in sym else ("#38bdf8" if tier == 2 else "#f8fafc")
-            card_border = "border: 1px solid #38bdf8;" if tier == 2 else ""
-            short_name = m.get("display_name", sym).split("(")[0].strip()
-            flow_txt = f"Buy {cvd:.0f}%" if cvd >= 50 else f"Sell {100-cvd:.0f}%"
-            flow_clr = "#10b981" if cvd >= 52 else ("#ef4444" if cvd <= 48 else "#94a3b8")
-            cards_html += f'<div class="mkt-card" style="{card_border}"><div class="mkt-head"><span class="mkt-name">{short_name}</span><span class="{t_cls}">{t_txt}</span></div><div class="mkt-price" style="color:{p_clr};">{_fmt_p(p)}</div><div class="mkt-row"><span>Radar Status:</span><b style="color:#38bdf8;">{badge} ({heat:.0f}%)</b></div><div class="mkt-row"><span>SMC / ADX / RSI:</span><b style="color:#e2e8f0;">{zone[:4]} • {adx:.0f} / {rsi:.0f}</b></div><div class="mkt-row"><span>CVD Delta:</span><b style="color:{flow_clr};">{flow_txt}</b></div><div class="mkt-row"><span>PDH / PDL:</span><b>{_fmt_p(pdh)} / {_fmt_p(pdl)}</b></div></div>'
-        cards_html += '</div>'
-        st.markdown(cards_html, unsafe_allow_html=True)
+        if scored_mkts:
+            cards_html = '<div class="market-grid">'
+            for tier, heat, badge, sym, m in scored_mkts[:disp_n]:
+                p, bias, adx, cvd, rsi = float(m.get("price") or 0.0), m.get("macro_bias", "NEUTRAL"), float(m.get("adx") or 22.0), float(m.get("cvd_pct") or 50.0), float(m.get("rsi") or 50.0)
+                pdh, pdl, zone = float(m.get("pdh") or 0.0), float(m.get("pdl") or 0.0), m.get("zone_name", "EQUILIBRIUM")
+                t_cls, t_txt = ("tag-bull", "▲ BULLISH") if bias == "BULLISH" else (("tag-bear", "▼ BEARISH") if bias == "BEARISH" else ("tag-neut", "• NEUTRAL"))
+                p_clr = "#fbbf24" if "PAXG" in sym else ("#38bdf8" if tier == 2 else "#f8fafc")
+                card_border = "border: 1px solid #38bdf8; box-shadow: 0 0 12px rgba(56,189,248,0.18);" if tier == 2 else ""
+                short_name = m.get("display_name", sym).split("(")[0].strip()
+                flow_txt = f"Buy {cvd:.0f}%" if cvd >= 50 else f"Sell {100-cvd:.0f}%"
+                flow_clr = "#10b981" if cvd >= 52 else ("#ef4444" if cvd <= 48 else "#94a3b8")
+                cards_html += f'<div class="mkt-card" style="{card_border}"><div class="mkt-head"><span class="mkt-name">{short_name}</span><span class="{t_cls}">{t_txt}</span></div><div class="mkt-price" style="color:{p_clr};">{_fmt_p(p)}</div><div class="mkt-row"><span>Radar Status:</span><b style="color:#38bdf8;">{badge} ({heat:.0f}%)</b></div><div class="mkt-row"><span>SMC / ADX / RSI:</span><b style="color:#e2e8f0;">{zone[:4]} • {adx:.0f} / {rsi:.0f}</b></div><div class="mkt-row"><span>CVD Delta:</span><b style="color:{flow_clr};">{flow_txt}</b></div><div class="mkt-row"><span>PDH / PDL:</span><b>{_fmt_p(pdh)} / {_fmt_p(pdl)}</b></div></div>'
+            cards_html += '</div>'
+            st.markdown(cards_html, unsafe_allow_html=True)
+        else:
+            st.caption(f"No coins currently match the '{bias_filter}' filter.")
 
+    # 8. REGULAR OPEN POSITIONS
     st.markdown(f'<div class="sec-title">⚡ Regular Open Positions ({len(regular_active)} • Total Active: {len(active_list)}/{config.MAX_OPEN_TRADES})</div>', unsafe_allow_html=True)
     if regular_active:
         for tr in regular_active:
             upnl = float(tr.get("unrealized_pnl_usd") or 0.0)
-            rpnl = float(tr.get("realized_pnl_usd") or 0.0)
             u_clr, side = ("#10b981" if upnl >= 0 else "#ef4444"), tr.get("direction", "LONG")
             b_clr = "#10b981" if side == "LONG" else "#ef4444"
-            booked_tag = f" • Booked TP1: ${rpnl:+.2f}" if rpnl != 0 else ""
-            st.markdown(f'<div class="pos-card" style="border-left-color:{b_clr};"><div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:0.88rem;">{tr.get("symbol")} • {side} ({tr.get("setup_name")}){booked_tag}</b><span style="color:{u_clr};font-weight:800;font-size:0.92rem;">${upnl:+.2f} (₹{upnl*USD_INR:+,.0f})</span></div><div style="font-size:0.74rem;color:#94a3b8;margin-top:5px;">Entry: <b>{_fmt_p(float(tr["entry_price"]))}</b> | SL: <b style="color:#ef4444;">{_fmt_p(float(tr["stop_price"]))}</b> | TP1 (1.25R): <b style="color:#10b981;">{_fmt_p(float(tr["tp1_price"]))}</b> | TP2 (2.30R): <b style="color:#10b981;">{_fmt_p(float(tr["tp2_price"]))}</b></div></div>', unsafe_allow_html=True)
+            rr_val = abs(float(tr["tp1_price"]) - float(tr["entry_price"])) / max(1e-9, abs(float(tr["entry_price"]) - float(tr["stop_price"])))
+            st.markdown(f'<div class="pos-card" style="border-left-color:{b_clr};"><div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:0.88rem;">{tr.get("symbol")} • {side} ({tr.get("setup_name")})</b><span style="color:{u_clr};font-weight:800;font-size:0.94rem;font-family:\'JetBrains Mono\',monospace;">${upnl:+.2f} (₹{upnl*USD_INR:+,.0f})</span></div><div style="font-size:0.74rem;color:#94a3b8;margin-top:7px;">Entry: <b>{_fmt_p(float(tr["entry_price"]))}</b> <span class="rr-pill rr-sl">SL {_fmt_p(float(tr["stop_price"]))} (-1R)</span><span class="rr-pill rr-tp">TP {_fmt_p(float(tr["tp1_price"]))} (+{rr_val:.2f}R)</span></div></div>', unsafe_allow_html=True)
     else:
-        st.caption(f"No regular open positions — Background Radar sweeping 120+ Delta assets ({len(markets)} deep-scanned) & auto-promoting top movers above.")
+        st.caption(f"No regular open positions — Background Radar sweeping 120+ Delta assets ({len(markets)} deep-scanned) & waiting for institutional buyer/seller confirmation.")
 
+    # 9. ANALYTICS & EXECUTION TABS
     tab1, tab2, tab3, tab4 = st.tabs(["⚡ Event Signal Log", "📜 All Execution Log", "📈 Equity Curve", "📊 Strategy & Risk Specs"])
     with tab1:
         if event_history:
             df_ev = pd.DataFrame([{
                 "Time (UTC)": str(t.get("opened_at_utc", ""))[11:19], "Asset": str(t.get("symbol", "")).replace("USDT", ""),
                 "Side": t.get("direction"), "Event Setup": t.get("setup_name"), "Entry": _fmt_p(float(t.get("entry_price") or 0)),
-                "SL": _fmt_p(float(t.get("stop_price") or 0)), "TP1 (2.0R)": _fmt_p(float(t.get("tp1_price") or 0)),
-                "Status": t.get("close_reason") or ("TP1_BOOKED_RUNNING" if t.get("tp1_done") else "ACTIVE"),
+                "SL": _fmt_p(float(t.get("stop_price") or 0)), "Direct TP": _fmt_p(float(t.get("tp1_price") or 0)),
+                "Status": t.get("close_reason") or "ACTIVE",
                 "Fee ($)": f"-${float(t.get('total_fee_usd') or 0.0):.2f}", "Net PnL ($)": f"${float(t.get('realized_pnl_usd') or 0.0):+.2f}",
             } for t in event_history])
             st.dataframe(df_ev, use_container_width=True, hide_index=True)
         else:
-            st.caption("Abhi tak koi Event Level Signal trade record nahi hua hai. Jaise hi 4H Event Signal aayega, uska pura history log yahan dikhega.")
+            st.caption("Abhi tak koi 4H Event Level Signal trade record nahi hua hai. Jaise hi 4H Event Signal aayega, uska pura history log yahan dikhega.")
     with tab2:
         if vault_trades:
             df_log = pd.DataFrame([{
                 "Time (UTC)": str(t.get("opened_at_utc", ""))[11:19], "Asset": str(t.get("symbol", "")).replace("USDT", ""),
                 "Side": t.get("direction"), "Strategy": t.get("setup_name"), "Entry": _fmt_p(float(t.get("entry_price") or 0)),
-                "SL": _fmt_p(float(t.get("stop_price") or 0)), "Exit Reason": t.get("close_reason") or ("TP1_BOOKED_RUNNING" if t.get("tp1_done") else "ACTIVE"),
+                "SL": _fmt_p(float(t.get("stop_price") or 0)), "Exit Reason": t.get("close_reason") or "ACTIVE",
                 "Gross ($)": f"${(float(t.get('realized_pnl_usd') or 0.0) + float(t.get('total_fee_usd') or 0.0)):+.2f}",
                 "Fee ($)": f"-${float(t.get('total_fee_usd') or 0.0):.2f}", "Net PnL ($)": f"${float(t.get('realized_pnl_usd') or 0.0):+.2f}",
             } for t in vault_trades])
@@ -444,34 +549,32 @@ def _render_dashboard_body():
             st.caption("No historical trades recorded yet.")
     with tab3:
         if len(eq_curve) > 1:
-            st.line_chart(pd.DataFrame(eq_curve).set_index("trade")[["equity"]], height=210)
+            st.line_chart(pd.DataFrame(eq_curve).set_index("trade")[["equity"]], height=220)
         else:
             st.caption("Equity curve will render automatically after the first closed trade.")
     with tab4:
-        st.markdown(f"- **Event Level Reversal (Score 99.8):** Detects major `4H` liquidity sweeps with real institutional taker volume reversal (`TP1 +2.00R (35%)`, `TP2 +3.50R (30%)`, `Runner +5.50R (35%)`) — displayed in the dedicated Event Signal Desk above\n- **Operator Panic Point (Score 99.5):** Enters only when opposite party SL is still intact (unswept) with institutional taker orderflow\n- **Proportional Capital Scaling:** Base `₹5,000 ($58)` scales lot sizes & profit targets automatically whenever you add `₹5,000 (+$58)` (`{c_mult:.2f}x` active multiplier) with **70% Profit Withdrawal Wall**\n- **Fast Realized Profit Lock (Regular):** `+0.60R` slashes risk in half | `+0.90R` locks Break-Even | `TP1 (+1.25R)` books `50%` | `TP2 (+2.30R)` books `30%` & trails SL to `+1.45R` | `TP3 (+3.50R)` rides `20%` runner")
+        st.markdown(
+            f'<div class="spec-grid">'
+            f'<div class="spec-card gold"><div class="spec-h">⚡ 4H Event Level Reversal (Score 99.8)</div><div class="spec-p">Rare high-payoff sniper — fires ONLY on major <b>4H liquidity sweeps</b> with <b>≥60% institutional taker dominance</b>, <b>1.35x volume surge</b>, and candle High/Low takeover. Direct opposite-4H liquidity TP (<b>2.0R–4.0R</b>) with full A+ sizing.</div></div>'
+            f'<div class="spec-card"><div class="spec-h">🎯 Panic Point &amp; Structural Setups (95.5–99.5)</div><div class="spec-p">Enters ONLY when real buyers/sellers are confirmed (<b>≥57% / ≤43% taker flow + CVD aligned</b>) and opposite party SL is intact. Targets exact opposite liquidity (<b>1.5R–2.8R</b>) and auto-skips any trade <b>&lt; 1.50R</b>.</div></div>'
+            f'<div class="spec-card green"><div class="spec-h">🛑 Pure Direct SL / Direct TP (Zero Emotion)</div><div class="spec-p">Zero Break-Even, zero partial booking, zero early invalidation cuts. 100% quantity exits strictly on <b>Direct Structural SL</b> (protected wick + 0.35x ATR pad) or <b>Direct Opposite-Liquidity TP</b>.</div></div>'
+            f'<div class="spec-card violet"><div class="spec-h">🏛️ Proportional Scaling &amp; 70/30 Vault</div><div class="spec-p">Base <b>₹5,000 ($58)</b> scales lot sizes &amp; daily targets automatically on every +$58 deposit (<b>{c_mult:.2f}x</b> active multiplier). <b>70% profit withdrawal wall</b> + <b>30% compounding</b> + 2-SL chop pause.</div></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
 
 def main() -> None:
+    payload = fetch_vault_payload()
+    disp_n, bias_filter, show_ticker = _render_sidebar(payload)
+
     if hasattr(st, "fragment"):
         @st.fragment(run_every="30s")
         def _live_fragment():
-            _render_dashboard_body()
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                if st.button("⏯ Pause / Resume Engine", use_container_width=True):
-                    toggle_bot_state()
-                    st.rerun()
-            with c2:
-                if st.button("➕ Add ₹5,000 ($58) Capital", use_container_width=True):
-                    add_capital_step(58.0)
-                    st.rerun()
-            with c3:
-                if st.button("🔄 Force Sync Now", use_container_width=True):
-                    global _LAST_FETCH_TS
-                    _LAST_FETCH_TS = 0.0
-                    st.rerun()
+            live_payload = fetch_vault_payload()
+            _render_dashboard_body(disp_n, bias_filter, show_ticker, live_payload)
         _live_fragment()
     else:
-        _render_dashboard_body()
+        _render_dashboard_body(disp_n, bias_filter, show_ticker, payload)
 
 if __name__ == "__main__":
     main()
