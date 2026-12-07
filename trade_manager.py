@@ -134,6 +134,7 @@ def _check_cooldown_and_circuit_breakers(conn, symbol: str = None) -> tuple:
     day_pnl = _get_today_realized_pnl(conn)
     if day_pnl <= -abs(config.MAX_DAILY_LOSS * cap_mult):
         return False, "Daily loss circuit breaker"
+    # Global 2-Consecutive-SL Chop Guard: pause 2 hours if last 2 closed trades across ANY coin hit SL!
     last2 = conn.execute("SELECT close_reason, realized_pnl_usd, closed_at_utc FROM trades WHERE stage = 'CLOSED' AND closed_at_utc IS NOT NULL ORDER BY id DESC LIMIT 2").fetchall()
     if len(last2) == 2 and all(float(r["realized_pnl_usd"] or 0.0) < 0 for r in last2):
         try:
@@ -142,6 +143,7 @@ def _check_cooldown_and_circuit_breakers(conn, symbol: str = None) -> tuple:
                 return False, "2-SL chop guard pause"
         except Exception:
             pass
+    # Daily Profit-Floor Lock: once today hits +$10 target, never let realized profit drop below +$8.00!
     today_key = now_dt.strftime("%Y-%m-%d")
     daily_target = float(getattr(config, "DAILY_PROFIT_TARGET", 10.0)) * cap_mult
     if day_pnl >= daily_target:
@@ -162,6 +164,11 @@ def _check_cooldown_and_circuit_breakers(conn, symbol: str = None) -> tuple:
     return True, "OK"
 
 def calculate_small_cap_delta_size(equity_usd: float, entry: float, sl: float, symbol: str = "BTCUSDT", score: float = 95.0, profit_lock_mode: bool = False, is_event: bool = False) -> tuple:
+    """
+    Uniform USD Risk Sizing ($1.50-$2.40 on $58; full A+ 4.0% sizing for Rare 4H Event Reversals & A+ setups):
+    - Scales proportionally with equity & added capital
+    - Automatically halves risk in Profit-Lock Mode once Daily +$10 target is achieved!
+    """
     risk_per_unit = abs(entry - sl)
     if risk_per_unit <= 0 or entry <= 0:
         return 0.0, 0, 0.0
@@ -169,15 +176,16 @@ def calculate_small_cap_delta_size(equity_usd: float, entry: float, sl: float, s
     lot_size = float(params["lot_size"])
     capital_mult = max(0.75, equity_usd / 58.0)
     if is_event:
-        risk_pct = 0.035
+        risk_pct = float(getattr(config, "A_PLUS_RISK_PCT", 0.040))
     else:
         risk_pct = float(getattr(config, "A_PLUS_RISK_PCT", 0.040)) if score >= 97.5 else float(getattr(config, "RISK_PCT", 0.032))
     if profit_lock_mode:
         risk_pct *= 0.50
-    min_r = float(config.MIN_RISK_USD) * capital_mult * (0.50 if profit_lock_mode else (0.75 if is_event else 1.0))
-    max_r = float(config.MAX_RISK_USD) * capital_mult * (0.50 if profit_lock_mode else (0.85 if is_event else 1.0))
+    min_r = float(config.MIN_RISK_USD) * capital_mult * (0.50 if profit_lock_mode else 1.0)
+    max_r = float(config.MAX_RISK_USD) * capital_mult * (0.50 if profit_lock_mode else 1.0)
     target_risk = max(min_r, min(max_r, equity_usd * risk_pct))
 
+    # BROKERAGE FEE-GUARD: Never allow round-trip Delta fee+GST to eat the trade!
     fee_rate = max(0.0001, float(getattr(config, "FEE_RATE", 0.00059)))
     is_btc = symbol.strip().upper().startswith("BTC")
     fee_cap_pct = 0.18 if is_btc else 0.12
@@ -255,150 +263,79 @@ def open_paper_trade(signal: dict, fencing_token: int):
         )
         conn.commit()
         if hasattr(notifications, "enqueue_telegram"):
-            tp_lbl = ("2.00R", "3.50R", "5.50R") if is_ev else ("1.25R", "2.30R", "3.50R")
+            actual_rr = round(abs(float(signal["tp1"]) - entry) / max(1e-9, abs(entry - sl)), 2)
+            tp_r_lbl = f"{actual_rr:.2f}R"
+            reward_usd = round(risk_usd * actual_rr, 2)
             mode_tag = " [PROFIT-LOCK 50% RISK]" if profit_lock_mode else ""
             ev_icon = "⚡" if is_ev else "🚀"
             notifications.enqueue_telegram(
-                f"{ev_icon} *HIGH-CONVICTION TRADE OPENED ({params['display_name']} {signal['direction']}){mode_tag}*\n"
+                f"{ev_icon} *TRADE OPENED ({params['display_name']} {signal['direction']}){mode_tag}*\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
                 f"• Setup: {signal['setup_name']}\n"
-                f"• Entry: ${entry:,.{dec}f} | SL: ${sl:,.{dec}f} ({round(abs(entry-sl), dec)} pts)\n"
-                f"• TP1 ({tp_lbl[0]}): ${signal['tp1']:,.{dec}f} | TP2 ({tp_lbl[1]}): ${signal['tp2']:,.{dec}f} | Runner ({tp_lbl[2]}): ${signal['tp3']:,.{dec}f}\n"
-                f"• Size: {lots} Lot ({qty})\n"
-                f"• Max Risk: ${risk_usd:.2f} (~₹{risk_usd*config.USD_INR_RATE:.0f})\n"
-                f"• Active Equity: ${equity:.2f} USD"
+                f"• Entry: ${entry:,.{dec}f}\n"
+                f"• Direct SL: ${sl:,.{dec}f} (-${risk_usd:.2f} | ~₹{risk_usd*config.USD_INR_RATE:.0f})\n"
+                f"• Direct TP ({tp_r_lbl}): ${signal['tp1']:,.{dec}f} (+${reward_usd:.2f} | ~₹{reward_usd*config.USD_INR_RATE:.0f})\n"
+                f"• Size: {lots} Lot ({qty}) | Equity: ${equity:.2f}"
             )
         if config.MODE in ("TESTNET", "LIVE"):
-            place_delta_order(sym, "buy" if signal["direction"] == "LONG" else "sell", lots, sl, signal["tp2"])
+            place_delta_order(sym, "buy" if signal["direction"] == "LONG" else "sell", lots, sl, signal["tp1"])
     finally:
         conn.close()
 
 def _manage_single_position(conn, trade_dict: dict, current_price: float, fencing_token: int):
+    """PURE DIRECT SL / TP MODE: 100% quantity closes ONLY on Direct Stop Loss or Direct Take Profit (zero BE/partials/early cuts)."""
     direction, entry, sl = trade_dict["direction"], float(trade_dict["entry_price"]), float(trade_dict["stop_price"])
-    tp1, tp2, tp3 = float(trade_dict["tp1_price"]), float(trade_dict["tp2_price"]), float(trade_dict["tp3_price"])
-    rem_qty, init_qty = float(trade_dict["remaining_qty"]), float(trade_dict["initial_qty"])
-    tp1_done, tp2_done = bool(trade_dict["tp1_done"]), bool(trade_dict["tp2_done"])
+    tp = float(trade_dict["tp1_price"])
+    rem_qty = float(trade_dict["remaining_qty"])
     tid, sym, now_str = trade_dict["trade_id"], trade_dict.get("symbol") or "BTCUSDT", database.now_iso()
     is_long = direction == "LONG"
     params = config.get_asset_params(sym, entry)
     dec = int(params.get("decimals", 2))
-    is_event = "Event Level" in str(trade_dict.get("setup_name") or "")
-    tp1_r, tp2_r = (2.00, 3.50) if is_event else (1.25, 2.30)
-    orig_sl_dist = max(abs(tp1 - entry) / tp1_r, params["min_stop"])
 
+    # 1. DIRECT STOP LOSS HIT (100% Exit)
     if (is_long and current_price <= sl) or (not is_long and current_price >= sl):
         exec_exit = sl if config.MODE == "PAPER" else current_price
         fee_usd = round((entry + exec_exit) * rem_qty * float(config.FEE_RATE), 3)
         leg_pnl = round((((exec_exit - entry) if is_long else (entry - exec_exit)) * rem_qty) - fee_usd, 2)
         tot_real = round(float(trade_dict["realized_pnl_usd"]) + leg_pnl, 2)
-        in_prof = (is_long and sl >= entry) or (not is_long and sl <= entry)
-        reason = "BREAK_EVEN_EXIT" if (tp1_done or in_prof) else "STOP_LOSS_HIT"
-        conn.execute("UPDATE trades SET stage='CLOSED', remaining_qty=0, realized_pnl_usd=?, unrealized_pnl_usd=0, total_fee_usd=total_fee_usd+?, close_reason=?, closed_at_utc=?, updated_at_utc=? WHERE trade_id=?", (tot_real, fee_usd, reason, now_str, now_str, tid))
+        conn.execute(
+            "UPDATE trades SET stage='CLOSED', remaining_qty=0, realized_pnl_usd=?, unrealized_pnl_usd=0, total_fee_usd=total_fee_usd+?, close_reason='STOP_LOSS_HIT', closed_at_utc=?, updated_at_utc=? WHERE trade_id=?",
+            (tot_real, fee_usd, now_str, now_str, tid),
+        )
         conn.commit()
-        title = "🛡️ BREAK-EVEN SL HIT (PROFIT SECURED)" if (tp1_done or in_prof) else "🛑 STOP LOSS HIT"
         if hasattr(notifications, "enqueue_telegram"):
-            notifications.enqueue_telegram(f"{title} ({params['display_name']} {direction})\n━━━━━━━━━━━━━━━━━━━━\n• Exit Price: ${exec_exit:,.{dec}f}\n• Net PnL: ${tot_real:+.2f} USD\n• Reason: {reason}")
+            notifications.enqueue_telegram(
+                f"🛑 *STOP LOSS HIT ({params['display_name']} {direction})*\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"• Exit Price: ${exec_exit:,.{dec}f}\n"
+                f"• Net PnL: ${tot_real:+.2f} USD (~₹{tot_real*config.USD_INR_RATE:+.0f})\n"
+                f"• Reason: STOP_LOSS_HIT"
+            )
         return
 
-    if not tp1_done and trade_dict.get("opened_at_utc"):
-        try:
-            elapsed_sec = (datetime.fromisoformat(now_str) - datetime.fromisoformat(trade_dict["opened_at_utc"])).total_seconds()
-            adverse_dist = (entry - current_price) if is_long else (current_price - entry)
-            m_live = market_data.get_market(sym)
-            live_cvd = float(m_live.get("cvd_ratio") or 0.50)
-            cvd_flipped_against = (is_long and live_cvd <= 0.40) or ((not is_long) and live_cvd >= 0.60)
-            if (elapsed_sec >= 5400 and adverse_dist >= (orig_sl_dist * 0.55)) or (elapsed_sec >= 1800 and cvd_flipped_against and adverse_dist >= (orig_sl_dist * 0.55)):
-                fee_usd = round((entry + current_price) * rem_qty * float(config.FEE_RATE), 3)
-                leg_pnl = round((-adverse_dist * rem_qty) - fee_usd, 2)
-                tot_real = round(float(trade_dict["realized_pnl_usd"]) + leg_pnl, 2)
-                conn.execute("UPDATE trades SET stage='CLOSED', remaining_qty=0, realized_pnl_usd=?, unrealized_pnl_usd=0, total_fee_usd=total_fee_usd+?, close_reason='STRUCTURAL_INVALIDATION_EXIT', closed_at_utc=?, updated_at_utc=? WHERE trade_id=?", (tot_real, fee_usd, now_str, now_str, tid))
-                conn.commit()
-                if hasattr(notifications, "enqueue_telegram"):
-                    notifications.enqueue_telegram(f"⚠️ *EARLY LOSS CUT ({params['display_name']} {direction})*\n━━━━━━━━━━━━━━━━━━━━\n• Exit Price: ${current_price:,.{dec}f}\n• Saved ~45% SL: ${tot_real:+.2f} USD")
-                return
-        except Exception:
-            pass
+    # 2. DIRECT TAKE PROFIT HIT (100% Exit)
+    if (is_long and current_price >= tp) or (not is_long and current_price <= tp):
+        exec_exit = tp if config.MODE == "PAPER" else current_price
+        fee_usd = round((entry + exec_exit) * rem_qty * float(config.FEE_RATE), 3)
+        leg_pnl = round((((exec_exit - entry) if is_long else (entry - exec_exit)) * rem_qty) - fee_usd, 2)
+        tot_real = round(float(trade_dict["realized_pnl_usd"]) + leg_pnl, 2)
+        conn.execute(
+            "UPDATE trades SET stage='CLOSED', tp1_done=1, tp2_done=1, remaining_qty=0, realized_pnl_usd=?, unrealized_pnl_usd=0, total_fee_usd=total_fee_usd+?, close_reason='TAKE_PROFIT_HIT', closed_at_utc=?, updated_at_utc=? WHERE trade_id=?",
+            (tot_real, fee_usd, now_str, now_str, tid),
+        )
+        conn.commit()
+        if hasattr(notifications, "enqueue_telegram"):
+            notifications.enqueue_telegram(
+                f"🏆 *TAKE PROFIT HIT ({params['display_name']} {direction})*\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"• Target Price: ${exec_exit:,.{dec}f}\n"
+                f"• Net PnL: ${tot_real:+.2f} USD (~₹{tot_real*config.USD_INR_RATE:+.0f})\n"
+                f"• Reason: TAKE_PROFIT_HIT"
+            )
+        return
 
+    # 3. LIVE FLOATING PNL UPDATE
     current_gain = (current_price - entry) if is_long else (entry - current_price)
-    r_mult = current_gain / max(1e-9, orig_sl_dist)
-
-    tp1_reached = (is_long and current_price >= tp1) or (not is_long and current_price <= tp1) or (r_mult >= tp1_r)
-    if not tp1_done and tp1_reached:
-        exec_tp1 = current_price if r_mult >= tp1_r else tp1
-        tp1_pct = 0.50 if is_event else 0.70
-        b_qty = round(init_qty * tp1_pct, 6)
-        n_rem = max(0.0, round(rem_qty - b_qty, 6))
-        fee_usd = round((entry + exec_tp1) * b_qty * float(config.FEE_RATE), 3)
-        gain_pts = (exec_tp1 - entry) if is_long else (entry - exec_tp1)
-        b_pnl = round((gain_pts * b_qty) - fee_usd, 2)
-        fee_dist = entry * float(config.FEE_RATE) * 2.5
-        be_off = max(float(params.get("be_buffer", 0.01)), fee_dist + (orig_sl_dist * 0.50))
-        n_sl = round(entry + be_off if is_long else entry - be_off, dec)
-        rem_unreal = round(gain_pts * n_rem, 2)
-        conn.execute("UPDATE trades SET tp1_done=1, remaining_qty=?, stop_price=?, realized_pnl_usd=realized_pnl_usd+?, unrealized_pnl_usd=?, total_fee_usd=total_fee_usd+?, updated_at_utc=? WHERE trade_id=?", (n_rem, n_sl, b_pnl, rem_unreal, fee_usd, now_str, tid))
-        conn.commit()
-        if hasattr(notifications, "enqueue_telegram"):
-            notifications.enqueue_telegram(f"🎯 *TARGET 1 BOOKED {int(tp1_pct*100)}% ({params['display_name']})*\n━━━━━━━━━━━━━━━━━━━━\n• Booked {int(tp1_pct*100)}% at: ${exec_tp1:,.{dec}f}\n• Realized Profit Added: ${b_pnl:+.2f} USD (~₹{b_pnl*config.USD_INR_RATE:+.0f})\n• Remaining {int((1-tp1_pct)*100)}% Risk-Free SL: ${n_sl:,.{dec}f}")
-        return
-
-    if getattr(config, "ENABLE_DYNAMIC_PROFIT_LOCK", True) and not tp1_done:
-        if r_mult >= 0.95:
-            t_sl = round(entry - orig_sl_dist * 0.20 if is_long else entry + orig_sl_dist * 0.20, dec)
-            if (is_long and t_sl > sl) or (not is_long and t_sl < sl):
-                conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (t_sl, now_str, tid))
-                conn.commit()
-                sl = t_sl
-        elif r_mult >= 0.65:
-            t_sl = round(entry - orig_sl_dist * 0.50 if is_long else entry + orig_sl_dist * 0.50, dec)
-            if (is_long and t_sl > sl) or (not is_long and t_sl < sl):
-                conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (t_sl, now_str, tid))
-                conn.commit()
-                sl = t_sl
-
-    mid_trig, mid_lock = (2.75, 1.50) if is_event else (1.75, 0.90)
-    if tp1_done and not tp2_done and r_mult >= mid_trig:
-        mid_sl = round(entry + (orig_sl_dist * mid_lock) if is_long else entry - (orig_sl_dist * mid_lock), dec)
-        if (is_long and mid_sl > sl) or (not is_long and mid_sl < sl):
-            conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (mid_sl, now_str, tid))
-            conn.commit()
-            sl = mid_sl
-
-    tp2_reached = (is_long and current_price >= tp2) or (not is_long and current_price <= tp2) or (r_mult >= tp2_r)
-    if tp1_done and not tp2_done and tp2_reached:
-        exec_tp2 = current_price if r_mult >= tp2_r else tp2
-        tp2_pct = 0.25 if is_event else 0.20
-        b_qty = min(rem_qty, round(init_qty * tp2_pct, 6))
-        n_rem = max(0.0, round(rem_qty - b_qty, 6))
-        fee_usd = round((entry + exec_tp2) * b_qty * float(config.FEE_RATE), 3)
-        gain_pts = (exec_tp2 - entry) if is_long else (entry - exec_tp2)
-        b_pnl = round((gain_pts * b_qty) - fee_usd, 2)
-        tp2_lock = 2.20 if is_event else 1.45
-        n_sl = round(entry + (orig_sl_dist * tp2_lock) if is_long else entry - (orig_sl_dist * tp2_lock), dec)
-        rem_unreal = round(gain_pts * n_rem, 2)
-        conn.execute("UPDATE trades SET tp2_done=1, remaining_qty=?, stop_price=?, realized_pnl_usd=realized_pnl_usd+?, unrealized_pnl_usd=?, total_fee_usd=total_fee_usd+?, updated_at_utc=? WHERE trade_id=?", (n_rem, n_sl, b_pnl, rem_unreal, fee_usd, now_str, tid))
-        conn.commit()
-        if hasattr(notifications, "enqueue_telegram"):
-            notifications.enqueue_telegram(f"🎯 *TARGET 2 BOOKED {int(tp2_pct*100)}% ({params['display_name']})*\n━━━━━━━━━━━━━━━━━━━━\n• Booked {int(tp2_pct*100)}% at: ${exec_tp2:,.{dec}f}\n• Realized Profit Added: ${b_pnl:+.2f} USD\n• Final {25 if is_event else 10}% Runner SL Trailed to +{tp2_lock:.2f}R: ${n_sl:,.{dec}f}")
-        return
-
-    run_trig, run_lock = (4.20, 3.20) if is_event else (2.90, 2.20)
-    if tp1_done and tp2_done and r_mult >= run_trig:
-        r_sl = round(entry + (orig_sl_dist * run_lock) if is_long else entry - (orig_sl_dist * run_lock), dec)
-        if (is_long and r_sl > sl) or (not is_long and r_sl < sl):
-            conn.execute("UPDATE trades SET stop_price=?, updated_at_utc=? WHERE trade_id=?", (r_sl, now_str, tid))
-            conn.commit()
-            sl = r_sl
-
-    if tp1_done and tp2_done and ((is_long and current_price >= tp3) or (not is_long and current_price <= tp3)):
-        fee_usd = round((entry + tp3) * rem_qty * float(config.FEE_RATE), 3)
-        f_pnl = round((((tp3 - entry) if is_long else (entry - tp3)) * rem_qty) - fee_usd, 2)
-        tot_real = round(float(trade_dict["realized_pnl_usd"]) + f_pnl, 2)
-        conn.execute("UPDATE trades SET stage='CLOSED', remaining_qty=0, realized_pnl_usd=?, unrealized_pnl_usd=0, total_fee_usd=total_fee_usd+?, close_reason='TP3_RUNNER_HIT', closed_at_utc=?, updated_at_utc=? WHERE trade_id=?", (tot_real, fee_usd, now_str, now_str, tid))
-        conn.commit()
-        if hasattr(notifications, "enqueue_telegram"):
-            notifications.enqueue_telegram(f"🏆 *TARGET 3 MEGA-RUNNER HIT ({params['display_name']})*\n━━━━━━━━━━━━━━━━━━━━\n• Final Target: ${tp3:,.{dec}f}\n• Total Net PnL: ${tot_real:+.2f} USD (~₹{tot_real*config.USD_INR_RATE:+.0f})")
-        return
-
     cur_pnl = round(current_gain * rem_qty, 2)
     conn.execute("UPDATE trades SET unrealized_pnl_usd=?, updated_at_utc=? WHERE trade_id=?", (cur_pnl, now_str, tid))
     conn.commit()
